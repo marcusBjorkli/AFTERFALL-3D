@@ -148,14 +148,109 @@ export function routeDrainage(graph,{riverMinAreaKm2=28000,lakeMinDepthMeters=30
   };
 }
 
+/**
+ * Groups priority-flood depressions into deterministic, contiguous candidate
+ * water bodies. Only nearby flooded cells with compatible spill surfaces
+ * belong to the same candidate. This is NOT a resolved high-resolution lake
+ * shoreline, water volume, or water surface mesh.
+ */
+export function groupLakeBasins(graph,model,{levelToleranceMeters=2}={}){
+  if(!Number.isFinite(levelToleranceMeters)||levelToleranceMeters<0)
+    throw new RangeError('Invalid lake spill tolerance');
+  const {nodes}=graph,candidate=new Uint8Array(nodes.length),visited=new Uint8Array(nodes.length);
+  for(const p of model.lakes)candidate[p.node]=1;
+  const basins=[];
+  for(const p of model.lakes){
+    if(visited[p.node])continue;
+    const ids=[p.node];visited[p.node]=1;
+    for(let head=0;head<ids.length;head++){
+      const current=ids[head],level=model.spill[current];
+      for(const j of nodes[current].neighbors){
+        if(!candidate[j]||visited[j]||
+            Math.abs(model.spill[j]-level)>levelToleranceMeters)continue;
+        visited[j]=1;ids.push(j);
+      }
+    }
+    ids.sort((a,b)=>a-b);
+    let minLevel=Infinity,maxLevel=-Infinity,maxDepth=0,areaM2=0,proxyVolumeM3=0;
+    const shores=new Set(),outlets=[];
+    const member=new Set(ids);
+    for(const id of ids){
+      const v=nodes[id],level=model.spill[id];
+      minLevel=Math.min(minLevel,level);maxLevel=Math.max(maxLevel,level);
+      maxDepth=Math.max(maxDepth,level-v.elevation);
+      areaM2+=v.areaM2;
+      proxyVolumeM3+=Math.max(0,level-v.elevation)*v.areaM2;
+      for(const j of v.neighbors)if(!candidate[j])shores.add(j);
+      const exit=model.downstream[id];
+      if(exit>=0&&!member.has(exit))outlets.push({from:id,to:exit,level});
+    }
+    outlets.sort((a,b)=>a.level-b.level||a.from-b.from||a.to-b.to);
+    const center=ids.reduce((acc,id)=>{
+      const v=nodes[id],w=v.areaM2;
+      return [acc[0]+v.direction[0]*w,acc[1]+v.direction[1]*w,acc[2]+v.direction[2]*w];
+    },[0,0,0]);
+    const len=Math.hypot(...center);
+    const waterLevelMeters=minLevel;
+    basins.push({
+      id:'LB-'+ids[0],cellIds:ids,
+      cells:ids.length,areaKm2:areaM2/1e6,
+      maxDepthMeters:maxDepth,
+      waterLevelMeters,spillRangeMeters:maxLevel-minLevel,
+      volumeProxyKm3:proxyVolumeM3/1e9,
+      centerDirection:len?center.map(x=>x/len):nodes[ids[0]].direction,
+      outlet:outlets.length?outlets[0]:null,
+      shoreNeighborIds:[...shores].sort((a,b)=>a-b),
+      classification:waterLevelMeters>=800?'mountain-lake-candidate':'inland-lake-candidate'
+    });
+  }
+  return basins;
+}
+
+/** Directed river centerlines segmented at tributary confluences.
+ * Every coarse reach is represented once; these line strips are diagnostic
+ * guidance for later 8m or finer terrain-based channel geometry.
+ */
+export function buildRiverChains(graph,model){
+  const edges=new Map(model.riverEdges.map(e=>[e.from,e]));
+  const incoming=new Map();
+  for(const e of model.riverEdges)incoming.set(e.to,(incoming.get(e.to)||0)+1);
+  const visited=new Set(),chains=[];
+  for(const e of model.riverEdges){
+    if(visited.has(e.from)||(incoming.get(e.from)||0)===1)continue;
+    let cur=e.from,dist=0,drop=0;
+    const nodes=[cur],edgeIds=[];
+    while(edges.has(cur)&&!visited.has(cur)){
+      const reach=edges.get(cur);
+      visited.add(cur);edgeIds.push(cur);
+      dist+=reach.distanceMeters;drop+=reach.dropMeters;
+      nodes.push(reach.to);
+      cur=reach.to;
+      if((incoming.get(cur)||0)!==1)break;
+    }
+    chains.push({id:'RC-'+e.from,sourceNode:e.from,outletNode:cur,
+      centerlineNodeIds:nodes,reachFromIds:edgeIds,
+      lengthKm:dist/1000,totalDropMeters:drop,
+      maxContributingAreaKm2:Math.max(...edgeIds.map(i=>edges.get(i).contributingAreaKm2))});
+  }
+  // A degenerate directed loop would make this assertion fail; priority flood
+  // guarantees none, so failure is a useful invariant.
+  if(visited.size!==model.riverEdges.length)
+    throw new Error('Unrepresented river centerline reaches');
+  return chains;
+}
+
 export function drainageSummary(model){
   return {revision:model.revision,seed:model.seed,divisions:model.divisions,nodes:model.nodes,
     inlandNodes:model.inlandNodes,oceanOutlets:model.oceanOutlets,
-    reaches:model.reachCount,lakeCandidates:model.lakes.length,
+    reaches:model.reachCount,lakeCandidates:model.lakes.length,lakeBasins:model.lakeBasins?.length??null,riverChains:model.riverChains?.length??null,
     steepCandidates:model.steepReachCandidates.length,
     areaErrorPct:model.areaRelativeError*100,nominalCellKm:R*Math.PI/(2*model.divisions)/1000};
 }
 export function buildEarthHydrology(divisions=32,settings={}){
   const graph=buildHydrologyGraph(divisions);
-  return {graph,drainage:routeDrainage(graph,settings)};
+  const drainage=routeDrainage(graph,settings);
+  drainage.lakeBasins=groupLakeBasins(graph,drainage);
+  drainage.riverChains=buildRiverChains(graph,drainage);
+  return {graph,drainage};
 }
