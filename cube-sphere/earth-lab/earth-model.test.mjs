@@ -127,3 +127,18 @@ test('S09: continental mountain footprint is measured with equal-area weighting'
       lowlandPct:(100*r.lowlandShare).toFixed(1)}))
   }));
 });
+
+test('S10: near player grid boundary never rejects valid local 64 m ground samples',()=>{
+  const frame=createTangentFrame(chooseSpawn().direction);
+  const tiles=[];
+  for(const tz of [-64,0])for(const tx of [-64,0]){
+    tiles.push(tileMesh(frame,{x:tx,z:tz,size:64,id:tx+':'+tz},8));
+  }
+  for(const [x,z] of [[0,0],[.001,0],[0,.001],[-.001,0],[0,-.001],[.1,0],[0,-.1],[1,1],[-1,-1]]){
+    const ground=tiles.map(tile=>meshGroundY(tile,x,z)).filter(y=>y!==null);
+    assert.ok(ground.length>0,'no mesh support at local '+x+','+z);
+    assert.ok(ground.every(Number.isFinite));
+    const variation=Math.max(...ground)-Math.min(...ground);
+    assert.ok(variation<.15,'tile seam collision height mismatch: '+variation);
+  }
+});
