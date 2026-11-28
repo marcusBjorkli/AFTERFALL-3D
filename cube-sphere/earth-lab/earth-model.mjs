@@ -208,7 +208,19 @@ export function meshGroundY(mesh,x,z){
   const j=Math.min(segments-1,Math.max(0,Math.floor((z-tile.z)/tile.size*segments)));
   const at=k=>[v[k*3],v[k*3+1],v[k*3+2]];
   const a=j*(segments+1)+i,b=a+1,c=a+segments+1,d=c+1,p=[x,z];
-  return barycentricHeight(p,at(a),at(c),at(b))??barycentricHeight(p,at(b),at(c),at(d));
+  const exact=barycentricHeight(p,at(a),at(c),at(b))??barycentricHeight(p,at(b),at(c),at(d));
+  if(exact!==null)return exact;
+  // Radial ECEF -> local tangent vertices have slightly nonuniform x/z,
+  // so an axis-aligned grid cell estimate can select the wrong physical
+  // triangle very near an edge. Use the corresponding visual triangle's
+  // vertex heights in grid-parametric space rather than rejecting motion.
+  // Max local near-tile deviation is bounded by (height/R) * cell size;
+  // long-term collision should select actual mesh triangles via a spatial BVH.
+  const fx=Math.max(0,Math.min(1,(x-tile.x)/tile.size*segments-i));
+  const fz=Math.max(0,Math.min(1,(z-tile.z)/tile.size*segments-j));
+  const A=v[3*a+1],B=v[3*b+1],C=v[3*c+1],D=v[3*d+1];
+  return fx+fz<=1?(1-fx-fz)*A+fx*B+fz*C:
+    (1-fz)*B+(1-fx)*C+(fx+fz-1)*D;
 }
 export function profile(){
   return {revision:EARTH_LAB_REV,seed:EARTH_SEED,planet:EARTH_SIZE_REFERENCE,
