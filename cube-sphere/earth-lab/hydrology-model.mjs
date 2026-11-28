@@ -240,10 +240,47 @@ export function buildRiverChains(graph,model){
   return chains;
 }
 
+/**
+ * Calculates one monotone *coarse* hydraulic head profile per river chain.
+ * All water heights are constrained by priority-flood receiver order;
+ * this prevents the preview from inventing upstream-flowing water surfaces.
+ *
+ * These are NOT yet precise water levels for a local 64 m tile. A future
+ * regional hydrological model must resample the actual channel bed, terrain
+ * banks and lake spill edge before any geometry or player collision uses it.
+ */
+export function buildHydraulicProfiles(graph,model){
+  if(!Array.isArray(model.riverChains))
+    throw new TypeError('River chains must be traced before hydraulic profiles');
+  const result=[];
+  for(const chain of model.riverChains){
+    const points=[];let lengthKm=0,violations=0,maximumDepth=0;
+    for(let i=0;i<chain.centerlineNodeIds.length;i++){
+      const id=chain.centerlineNodeIds[i],n=graph.nodes[id];
+      const surface=model.spill[id],bed=n.elevation;
+      const depth=Math.max(0,surface-bed);
+      if(i>0){
+        const prev=graph.nodes[chain.centerlineNodeIds[i-1]];
+        lengthKm+=greatCircleMeters(prev.direction,n.direction)/1000;
+        if(surface>points[i-1].waterLevelMeters+1e-8)violations++;
+      }
+      maximumDepth=Math.max(maximumDepth,depth);
+      points.push({node:id,distanceKm:lengthKm,bedMeters:bed,
+        waterLevelMeters:surface,minimumDepthMeters:depth});
+    }
+    if(violations)throw new Error('Hydraulic head increases downstream');
+    result.push({id:chain.id,sourceNode:chain.sourceNode,
+      outletNode:chain.outletNode,points,
+      nominalLengthKm:lengthKm,maximumImpliedDepthMeters:maximumDepth,
+      monotonic:true,regionalChannelValidated:false});
+  }
+  return result;
+}
+
 export function drainageSummary(model){
   return {revision:model.revision,seed:model.seed,divisions:model.divisions,nodes:model.nodes,
     inlandNodes:model.inlandNodes,oceanOutlets:model.oceanOutlets,
-    reaches:model.reachCount,lakeCandidates:model.lakes.length,lakeBasins:model.lakeBasins?.length??null,riverChains:model.riverChains?.length??null,
+    reaches:model.reachCount,lakeCandidates:model.lakes.length,lakeBasins:model.lakeBasins?.length??null,riverChains:model.riverChains?.length??null,hydraulicProfiles:model.hydraulicProfiles?.length??null,
     steepCandidates:model.steepReachCandidates.length,
     areaErrorPct:model.areaRelativeError*100,nominalCellKm:R*Math.PI/(2*model.divisions)/1000};
 }
@@ -252,5 +289,6 @@ export function buildEarthHydrology(divisions=32,settings={}){
   const drainage=routeDrainage(graph,settings);
   drainage.lakeBasins=groupLakeBasins(graph,drainage);
   drainage.riverChains=buildRiverChains(graph,drainage);
+  drainage.hydraulicProfiles=buildHydraulicProfiles(graph,drainage);
   return {graph,drainage};
 }
