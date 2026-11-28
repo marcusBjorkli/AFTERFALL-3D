@@ -22,6 +22,22 @@ const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 const smooth=x=>{x=clamp(x);return x*x*(3-2*x)};
 const DEG=PI/180;
 
+/* Independent player input transform, verified without browser state.
+ * Forward = +north, strafe right = +east at yaw 0.
+ */
+export function localMoveDelta(strafe,forward,yaw,speed,dt){
+  if([strafe,forward,yaw,speed,dt].some(v=>!Number.isFinite(v))||speed<0||dt<0)
+    throw new RangeError('Non-finite or negative player movement parameter');
+  const mag=Math.hypot(strafe,forward);
+  if(mag<1e-12)return {dx:0,dz:0};
+  const scale=Math.min(1,1/mag)*speed*dt;
+  const sin=Math.sin(yaw),cos=Math.cos(yaw);
+  const dx=(strafe*cos+forward*sin)*scale;
+  const dz=(forward*cos-strafe*sin)*scale;
+  if(!Number.isFinite(dx)||!Number.isFinite(dz))throw Error('Invalid local movement delta');
+  return {dx,dz};
+}
+
 export function directionAt(latDegrees,lonDegrees){
   const lat=latDegrees*DEG,lon=lonDegrees*DEG;
   return [Math.cos(lat)*Math.cos(lon),Math.sin(lat),Math.cos(lat)*Math.sin(lon)];
