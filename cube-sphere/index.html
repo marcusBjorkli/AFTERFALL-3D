@@ -1,6 +1,6 @@
 <!doctype html><html lang="nb"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AFTERFALL · E.4A.3.2.2A.2.1</title><style>
 *{box-sizing:border-box}html,body{margin:0;overflow:hidden;background:#15221d;color:#edf5eb;font:14px system-ui,sans-serif}canvas{display:block}#panel{position:absolute;top:12px;left:12px;max-width:min(420px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;padding:14px;background:#13201ee8;border:1px solid #71907a;border-radius:6px}h1{margin:0 0 6px;font-size:19px}small{color:#bbcbbd}p{margin:8px 0;line-height:1.5}button,select{font:inherit;color:#eef5ec;background:#304b3c;border:1px solid #71907a;border-radius:4px;padding:7px;margin:3px 2px 3px 0}#hud,#perf{white-space:pre-line;font-variant-numeric:tabular-nums}#error{color:#ffb8ab}#reticle{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none}#loading{position:absolute;inset:0;display:grid;place-content:center;background:#15231d;z-index:4}#loading[hidden]{display:none}</style></head><body>
-<div id="loading">Genererer sfærisk testterreng …</div><div id="panel"><h1>AFTERFALL · E.4A.3.2.2A.2.1</h1><small>Automated Planetary Stress Test · isolert testverden</small><p id="hud"></p><p>WASD: gå · Shift: rask ferdsel · piltaster: se · klikk på terreng: musestyring · Esc: frigi mus · V: globus</p><button id="globe">Globus / spiller</button><button id="audit">Kjør terrengtest</button><button id="export">Eksporter JSON</button><button id="copy">Kopier JSON</button><p id="perf"></p><details open><summary>Automatisk belastningstest</summary><button id="quickStress">Hurtigtest</button><button id="fullStress">15 min test</button><button id="stopStress">Stopp</button><button id="copyStress">Kopier belastning</button><button id="exportStress">Eksporter belastning</button><p id="stressStatus"></p><small>Hold fanen synlig. Hurtigtest dekker rutene; 15 min kreves for langtidsmåling.</small></details><textarea id="reportText" hidden readonly rows="5" style="width:100%"></textarea><div><select id="edge"></select><button id="jump">Gå til kant</button><button id="traverse">Kryss kant</button></div><small>Testskala, ikke endelig planet. Enkel havforhåndsvisning. Bygging og lagring er ikke aktivert i testverdenen.</small><p id="status"></p><p id="error"></p></div><div id="reticle">+</div>
+<div id="loading">Genererer sfærisk testterreng …</div><div id="panel"><h1>AFTERFALL · E.4A.3.2.2A.2.1</h1><small>Automated Planetary Stress Test · isolert testverden</small><p id="hud"></p><p>WASD: gå · Shift: rask ferdsel · piltaster: se · klikk på terreng: musestyring · Esc: frigi mus · V: globus</p><button id="globe">Globus / spiller</button><button id="audit">Kjør terrengtest</button><button id="export">Eksporter JSON</button><button id="copy">Kopier JSON</button><p id="perf"></p><details open><summary>Automatisk belastningstest</summary><button id="quickStress">Hurtigtest</button><button id="fullStress">15 min test</button><button id="stopStress">Stopp</button><button id="copyStress">Kopier belastning</button><button id="exportStress">Eksporter belastning</button><button id="copyCamera">Kopier kamera</button><p id="stressStatus"></p><small>Hold fanen synlig. Hurtigtest dekker rutene; 15 min kreves for langtidsmåling.</small></details><textarea id="reportText" hidden readonly rows="5" style="width:100%"></textarea><div><select id="edge"></select><button id="jump">Gå til kant</button><button id="traverse">Kryss kant</button></div><small>Testskala, ikke endelig planet. Enkel havforhåndsvisning. Bygging og lagring er ikke aktivert i testverdenen.</small><p id="status"></p><p id="error"></p></div><div id="reticle">+</div>
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js';
 /* E.4A.3.2.2A — topology adapter; independent of Three.js and saves.
@@ -382,8 +382,8 @@ function beginStress(mode='full'){
  if(document.hidden)throw Error('Test requires a visible tab');
  if(document.pointerLockElement)document.exitPointerLock();keys.clear();route=null;globe=false;
  const plan=stressPlan(),r=runtimeStats();
- stress={mode,targetSeconds:mode==='full'?900:0,speed:mode==='full'?180:600,startedAt:new Date().toISOString(),elapsed:0,simSeconds:0,distance:0,index:0,laps:0,plan,faces:new Set([faceUV(radial.toArray()).face]),directedEdges:new Set(),corners:new Set(),observedTransitions:new Set(),completedCircuits:{equator:0,meridian:0},camera:newCameraRecord(),errorCount:0,errors:[],samples:[],frameHistogram:new Uint32Array(201),frameCount:0,frameSum:0,maxFrameMs:0,hiddenFrames:0,collisionChecks:0,maxRayError:0,seamChecks:0,maxSeamError:0,peakGPU:0,minGPU:Infinity,peakLive:0,minLive:Infinity,peakPending:0,peakChunks:0,settledGPU:[],startRuntime:r,lastSample:-1,edgeObserved:false,routePrevious:faceUV(radial.toArray()).face,finishPending:false};
- resetMonitor();$('status').textContent='Belastningstest startet: '+(mode==='full'?'15 minutter':'én runde');$('stressStatus').textContent='Starter …';return true;
+ stress={mode,targetSeconds:mode==='full'?900:0,speed:mode==='full'?180:600,startedAt:new Date().toISOString(),elapsed:0,simSeconds:0,distance:0,index:0,laps:0,plan,faces:new Set([faceUV(radial.toArray()).face]),directedEdges:new Set(),corners:new Set(),observedTransitions:new Set(),completedCircuits:{equator:0,meridian:0},camera:newCameraRecord(),manualCameraBefore:JSON.parse(JSON.stringify(manualCamera)),mixedSeamChecks:0,observedLODPairTypes:new Set(),seamCursor:0,errorCount:0,errors:[],samples:[],frameHistogram:new Uint32Array(201),frameCount:0,frameSum:0,maxFrameMs:0,hiddenFrames:0,collisionChecks:0,maxRayError:0,seamChecks:0,maxSeamError:0,peakGPU:0,minGPU:Infinity,peakLive:0,minLive:Infinity,peakPending:0,peakChunks:0,settledGPU:[],startRuntime:r,lastSample:-1,edgeObserved:false,routePrevious:faceUV(radial.toArray()).face,finishPending:false};
+ resetMonitor();for(const id of ['audit','export','copy'])$(id).disabled=true;$('status').textContent='Belastningstest startet: '+(mode==='full'?'15 minutter':'én runde');$('stressStatus').textContent='Starter …';return true;
 }
 function advanceStress(dt,raw){
  const q=stress;if(!q||document.hidden)return;
@@ -418,14 +418,26 @@ function checkLiveStress(){
  const hit=stressRay.intersectObject(a.land,false)[0];q.collisionChecks++;
  if(!hit)stressError('actualMeshRayMissing');
  else{const delta=Math.abs(hit.point.length()-r);q.maxRayError=Math.max(q.maxRayError,delta);if(delta>.002)stressError('actualMeshRayMismatch',{delta})}
- // Evaluate currently loaded seams at the player's chunk, including other faces.
- for(const otherID of p.edgeNeighbors){
-  const other=catalog.get(otherID),g=active.get(otherID)?.data;
-  const border=p.border.find(e=>(edgeOwners.get(edgeKey(e[0],e.at(-1)))||[]).includes(otherID));
-  if(!g||!border){stressError('missingLiveNeighbor',{otherID});continue}
-  for(let i=0;i<PATCH;i+=4){const d=unit(add(point(border[i]),point(border[i+1]))),h1=meshHeight(d,p,a.data),h2=meshHeight(d,other,g);q.seamChecks++;
-   if(h1===null||h2===null){stressError('liveSeamMissing',{otherID,lods:[a.data.lod,g.lod],sampleDirection:d});continue}
-   const delta=Math.abs(h1-h2);q.maxSeamError=Math.max(q.maxSeamError,delta);if(delta>.0001)stressError('liveSeamGap',{otherID,lods:[a.data.lod,g.lod],sampleDirection:d,delta})
+ // Check current chunk and rotate through the entire live mesh registry.
+ // The latter includes mixed LOD boundaries away from the forced LOD0 ring.
+ const pairs=new Map();
+ function addPair(left,right){
+  const key=[left.id,right.id].sort().join('|');pairs.set(key,[left,right]);
+ }
+ for(const otherID of p.edgeNeighbors)addPair(p,catalog.get(otherID));
+ const groups=[...edgeOwners.values()];
+ for(let k=0;k<12;k++){
+  const ids=groups[q.seamCursor++%groups.length];if(ids.length===2)addPair(catalog.get(ids[0]),catalog.get(ids[1]));
+ }
+ for(const [left,right] of pairs.values()){
+  const g1=active.get(left.id)?.data,g2=active.get(right.id)?.data;
+  const border=left.border.find(e=>(edgeOwners.get(edgeKey(e[0],e.at(-1)))||[]).includes(right.id));
+  if(!g1||!g2||!border){stressError('missingLiveNeighbor',{owners:[left.id,right.id]});continue}
+  q.observedLODPairTypes.add([g1.lod,g2.lod].sort().join('/'));
+  for(let i=0;i<PATCH;i+=4){
+   const d=unit(add(point(border[i]),point(border[i+1]))),h1=meshHeight(d,left,g1),h2=meshHeight(d,right,g2);q.seamChecks++;if(g1.lod!==g2.lod)q.mixedSeamChecks++;
+   if(h1===null||h2===null){stressError('liveSeamMissing',{owners:[left.id,right.id],lods:[g1.lod,g2.lod],sampleDirection:d});continue}
+   const delta=Math.abs(h1-h2);q.maxSeamError=Math.max(q.maxSeamError,delta);if(delta>.0001)stressError('liveSeamGap',{owners:[left.id,right.id],lods:[g1.lod,g2.lod],sampleDirection:d,delta})
   }
  }
  const stats=runtimeStats(),owned=new Set();for(const x of active.values()){owned.add(x.land);if(x.water)owned.add(x.water)}
@@ -438,11 +450,11 @@ function checkLiveStress(){
 function percentileFrame(q,percentile){if(!q.frameCount)return null;let k=0;for(let i=0;i<q.frameHistogram.length;i++){k+=q.frameHistogram[i];if(k>=Math.ceil(q.frameCount*percentile))return i===200?'≥200':i+1}return null}
 function stressSnapshot(q,reason='running'){
  const r=runtimeStats(),coverage=q.directedEdges.size===24&&q.corners.size===8&&q.faces.size===6&&q.completedCircuits.equator>0&&q.completedCircuits.meridian>0;
- const complete=reason==='completed',durationMet=q.mode==='full'&&q.elapsed>=900,checks=q.collisionChecks>0&&q.seamChecks>0&&q.camera.samples>0;
- return {revision:STRESS_REV,geometryRevision:REV,seed:SEED,testRadius:R,mode:q.mode,reason,completed:complete,ok:complete&&coverage&&checks&&q.errorCount===0&&q.camera.anomalies===0,fullDurationMet:durationMet,fullAcceptanceEligible:complete&&durationMet&&coverage&&checks&&q.errorCount===0&&q.camera.anomalies===0,startedAt:q.startedAt,elapsedVisibleSeconds:q.elapsed,simulationSeconds:q.simSeconds,distanceMeters:q.distance,laps:q.laps,waypoint:q.index,waypointsPerLap:q.plan.length,faces:[...q.faces],directedEdges:[...q.directedEdges],corners:[...q.corners],observedTransitions:[...q.observedTransitions],circuits:q.completedCircuits,coverageComplete:coverage,cameraThresholdDeg:cameraThreshold,camera:q.camera,collisionChecks:q.collisionChecks,maxRayErrorMeters:q.maxRayError,seamChecks:q.seamChecks,maxSeamErrorMeters:q.maxSeamError,frame:{count:q.frameCount,meanMs:q.frameCount?q.frameSum/q.frameCount:null,meanFPS:q.frameSum>0?q.frameCount*1000/q.frameSum:null,p95MsUpperBound:percentileFrame(q,.95),p99MsUpperBound:percentileFrame(q,.99),maxMs:q.maxFrameMs,hiddenFrames:q.hiddenFrames},resource:{start:q.startRuntime,end:r,peakGPU:q.peakGPU,minGPU:Number.isFinite(q.minGPU)?q.minGPU:null,peakLive:q.peakLive,minLive:Number.isFinite(q.minLive)?q.minLive:null,peakPending:q.peakPending,peakChunks:q.peakChunks,builds:r.built-q.startRuntime.built,disposals:r.disposed-q.startRuntime.disposed,blockedMoves:r.blockedMoves-q.startRuntime.blockedMoves,settledGPU:q.settledGPU},errorCount:q.errorCount,errors:q.errors,samples:q.samples,limitations:['No visual judgment or physical gravity simulation','Ocean remains a preview','Frame timings include rendering and browser scheduling; percentiles are histogram bounds','Full acceptance also requires visual checks and working export']};
+ const complete=reason==='completed',durationMet=q.mode==='full'&&q.elapsed>=900,checks=q.collisionChecks>0&&q.seamChecks>0&&q.mixedSeamChecks>0&&q.camera.samples>0;
+ return {revision:STRESS_REV,geometryRevision:REV,seed:SEED,testRadius:R,mode:q.mode,reason,completed:complete,ok:complete&&coverage&&checks&&q.errorCount===0&&q.camera.anomalies===0,fullDurationMet:durationMet,fullAcceptanceEligible:complete&&durationMet&&coverage&&checks&&q.errorCount===0&&q.camera.anomalies===0,startedAt:q.startedAt,elapsedVisibleSeconds:q.elapsed,simulationSeconds:q.simSeconds,distanceMeters:q.distance,laps:q.laps,waypoint:q.index,waypointsPerLap:q.plan.length,faces:[...q.faces],directedEdges:[...q.directedEdges],corners:[...q.corners],observedTransitions:[...q.observedTransitions],circuits:q.completedCircuits,coverageComplete:coverage,cameraThresholdDeg:cameraThreshold,camera:q.camera,manualCameraBefore:q.manualCameraBefore,collisionChecks:q.collisionChecks,maxRayErrorMeters:q.maxRayError,seamChecks:q.seamChecks,mixedSeamChecks:q.mixedSeamChecks,observedLODPairTypes:[...q.observedLODPairTypes],maxSeamErrorMeters:q.maxSeamError,frame:{count:q.frameCount,meanMs:q.frameCount?q.frameSum/q.frameCount:null,meanFPS:q.frameSum>0?q.frameCount*1000/q.frameSum:null,p95MsUpperBound:percentileFrame(q,.95),p99MsUpperBound:percentileFrame(q,.99),maxMs:q.maxFrameMs,hiddenFrames:q.hiddenFrames},resource:{start:q.startRuntime,end:r,peakGPU:q.peakGPU,minGPU:Number.isFinite(q.minGPU)?q.minGPU:null,peakLive:q.peakLive,minLive:Number.isFinite(q.minLive)?q.minLive:null,peakPending:q.peakPending,peakChunks:q.peakChunks,builds:r.built-q.startRuntime.built,disposals:r.disposed-q.startRuntime.disposed,blockedMoves:r.blockedMoves-q.startRuntime.blockedMoves,settledGPU:q.settledGPU},errorCount:q.errorCount,errors:q.errors,samples:q.samples,limitations:['No visual judgment or physical gravity simulation','Ocean remains a preview','Frame timings include rendering and browser scheduling; percentiles are histogram bounds','Full acceptance also requires visual checks and working export']};
 }
 function finishStress(reason='stopped'){
- if(!stress)return lastStress;lastStress=stressSnapshot(stress,reason);stress=null;keys.clear();resetMonitor();
+ if(!stress)return lastStress;lastStress=stressSnapshot(stress,reason);stress=null;keys.clear();resetMonitor();for(const id of ['audit','export','copy'])$(id).disabled=false;
  $('stressStatus').textContent=(lastStress.ok?'BESTÅTT':'IKKE FULLFØRT / FEIL')+' · '+lastStress.directedEdges.length+'/24 kanter · '+lastStress.corners.length+'/8 hjørner · '+lastStress.elapsedVisibleSeconds.toFixed(1)+' s';
  $('status').textContent='Belastningstest avsluttet: '+reason;console.log(lastStress);return lastStress;
 }
@@ -456,6 +468,7 @@ $('quickStress').onclick=()=>{beginStress('quick');$('quickStress').blur()};
 $('fullStress').onclick=()=>{beginStress('full');$('fullStress').blur()};
 $('stopStress').onclick=()=>finishStress();
 $('copyStress').onclick=copyStress;$('exportStress').onclick=exportStress;
+$('copyCamera').onclick=async()=>{const value=JSON.stringify({revision:STRESS_REV,thresholdDeg:cameraThreshold,manualCamera},null,2);try{await navigator.clipboard.writeText(value);$('status').textContent='Kamerarapport kopiert'}catch{const t=$('reportText');t.hidden=false;t.value=value;t.focus();t.select();$('status').textContent='Trykk Ctrl+C for å kopiere kamerarapporten'}};
 document.addEventListener('visibilitychange',()=>{keys.clear();resetMonitor()});
 document.addEventListener('pointerlockchange',()=>{keys.clear();pointerFirst=!!document.pointerLockElement;resetMonitor()});
 
