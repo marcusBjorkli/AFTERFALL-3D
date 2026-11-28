@@ -1,0 +1,58 @@
+name: AFTERFALL Earth-sized Planet Prototype
+on:
+  push:
+    branches: [feature/earth-sized-prototype-a391342]
+    paths:
+      - 'cube-sphere/earth-lab/**'
+      - 'cube-sphere/planet-scale.mjs'
+      - '.github/workflows/earth-sized-prototype-tests.yml'
+  pull_request:
+    branches: [feature/planetary-scale-a391341]
+    paths:
+      - 'cube-sphere/earth-lab/**'
+      - 'cube-sphere/planet-scale.mjs'
+      - '.github/workflows/earth-sized-prototype-tests.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  planetary-foundation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Planet profiles
+        run: node --test cube-sphere/tests/planet-scale.test.mjs
+      - name: Earth-sized geodesy and collision
+        run: node --test cube-sphere/earth-lab/earth-model.test.mjs
+
+  browser-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: planetary-foundation
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install browser harness
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.65.1 three@0.169.0
+          npx playwright install --with-deps chromium
+      - name: Serve Earth-lab
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/afterfall-earth-http.log 2>&1 &
+          sleep 2
+      - name: WebGL browser smoke test
+        run: node cube-sphere/earth-lab/browser-smoke.cjs
+      - name: Archive rendered browser samples
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: earth-sized-prototype-browser-${{ github.run_id }}
+          path: diagnostic-output/
+          retention-days: 30
+          if-no-files-found: warn

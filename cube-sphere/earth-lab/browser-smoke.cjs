@@ -1,0 +1,53 @@
+/* Isolated Earth-lab WebGL smoke test.
+ * Run using: node cube-sphere/earth-lab/browser-smoke.cjs
+ * Requires local HTTP server at 127.0.0.1:8765, playwright and three@0.169.0.
+ */
+const {chromium}=require('playwright');
+const fs=require('node:fs');
+const path=require('node:path');
+const assert=require('node:assert/strict');
+
+(async()=>{
+ const browser=await chromium.launch({headless:true,args:['--use-gl=angle','--use-angle=swiftshader','--enable-webgl','--disable-gpu-sandbox']});
+ try{
+  const page=await browser.newPage({viewport:{width:1100,height:760}});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(String(e)));
+  page.on('console',msg=>{if(msg.type()==='error')errors.push(msg.text())});
+  const moduleFile=path.resolve(process.cwd(),'node_modules/three/build/three.module.js');
+  assert.ok(fs.existsSync(moduleFile),'Expected three from npm install');
+  await page.route('https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js',async route=>{
+    await route.fulfill({status:200,contentType:'application/javascript',body:fs.readFileSync(moduleFile)});
+  });
+  await page.goto('http://127.0.0.1:8765/cube-sphere/earth-lab/index.html',{waitUntil:'domcontentloaded',timeout:30000});
+  await page.waitForFunction(()=>typeof window.AFTERFALL_EARTH_LAB==='object',{timeout:90000});
+  await page.waitForFunction(()=>document.querySelector('#enter').disabled===false,{timeout:90000});
+  const initial=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.runAudit());
+  assert.equal(initial.profile.planet.radiusMeters,6371000);
+  assert.equal(initial.profile.seed,206414);
+  assert.equal(initial.collisionReady,true);
+  assert.ok(initial.activeTiles>0);
+  await page.locator('#enter').click();
+  fs.mkdirSync('diagnostic-output',{recursive:true});
+  await page.screenshot({path:'diagnostic-output/earth-surface.png'});
+  await page.locator('#audit').click();
+  const report=await page.locator('#report').textContent();
+  assert.match(report,/collisionFromMesh/);
+  await page.locator('#toggleGlobe').click();
+  await page.waitForTimeout(1000);
+  assert.equal(await page.locator('#toggleGlobe').textContent(),'Tilbake til spiller');
+  await page.screenshot({path:'diagnostic-output/earth-globe.png'});
+  await page.locator('#toggleGlobe').click();
+  assert.equal(await page.locator('#toggleGlobe').textContent(),'Globus');
+  const before=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getPlayer());
+  await page.keyboard.down('w');
+  await page.waitForTimeout(500);
+  await page.keyboard.up('w');
+  const after=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getPlayer());
+  assert.ok(Math.hypot(after.x-before.x,after.z-before.z)>.2,'WASD movement blocked on a loaded chunk');
+  const snapshot=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getStreaming());
+  assert.ok(snapshot.active>0 && snapshot.fps>0);
+  assert.ok(!errors.length,errors.join('\n'));
+  console.log(JSON.stringify({passed:true,profile:initial.profile.planet.id,active:initial.activeTiles,streaming:snapshot},null,2));
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

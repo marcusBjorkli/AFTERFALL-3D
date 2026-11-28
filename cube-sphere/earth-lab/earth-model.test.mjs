@@ -1,0 +1,107 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  EARTH_LAB_REV,EARTH_SEED,R,CHUNK_METERS,EDIT_TARGET_METERS,faceDirection,faceCoords,
+  directionAt,greatCircleMeters,createTangentFrame,directionFromTangent,
+  worldToTangent,terrainSample,terrainHeight,chooseSpawn,
+  selectTiles,tileMesh,meshGroundY,profile,survey
+} from './earth-model.mjs';
+
+const close=(a,b,tol,label='value')=>assert.ok(Math.abs(a-b)<=tol,`${label}: ${a} vs ${b}, tol ${tol}`);
+
+test('S01: Earth-size planet is isolated from the legacy world',()=>{
+  const p=profile();
+  assert.equal(p.planet.radiusMeters,6371000);
+  assert.equal(R,6371000);
+  assert.equal(EARTH_SEED,206414);
+  assert.equal(p.activeLivePlanetUnchanged,true);
+  assert.equal(CHUNK_METERS,64);
+  assert.equal(EDIT_TARGET_METERS,.1);
+  assert.match(EARTH_LAB_REV,/3\.4\.2$/);
+});
+
+test('S02: cube-sphere face coordinates are continuous and invertible',()=>{
+  for(const face of ['+X','-X','+Y','-Y','+Z','-Z']){
+    for(const u of [-1,-.6,0,.6,1])for(const v of [-1,-.5,0,.5,1]){
+      const d=faceDirection(face,u,v),f=faceCoords(d),back=faceDirection(f.face,f.u,f.v);
+      close(Math.hypot(...d),1,1e-14,'unit sphere');
+      close(greatCircleMeters(d,back),0,1e-8,'face inverse arc meters');
+    }
+  }
+  const lhs=faceDirection('+X',1,.4),rhs=faceDirection('-Z',-1,.4);
+  close(greatCircleMeters(lhs,rhs),0,1e-8,'cube-face seam');
+});
+
+test('S03: physical Earth curvature, local player frame and inverse mapping',()=>{
+  const f=createTangentFrame(directionAt(34,21));
+  for(const [x,z] of [[0,0],[100,0],[5000,0],[3000,4000],[8500,-6000]]){
+    const d=directionFromTangent(f,x,z),p=worldToTangent(f,d,0);
+    close(Math.hypot(...d),1,1e-14,'radial unit');
+    const scaled=Math.hypot(x,z),expectedDrop=R*(1-1/Math.sqrt(1+(scaled/R)**2));
+    close(p[1],-expectedDrop,1e-7,'Earth radial drop');
+    close(p[0],x/Math.sqrt(1+(scaled/R)**2),1e-6,'local east');
+    close(p[2],z/Math.sqrt(1+(scaled/R)**2),1e-6,'local north');
+  }
+});
+
+test('S04: deterministic continents retain sufficient lowland for later biomes',()=>{
+  const a=survey(2048),b=survey(2048);
+  assert.deepEqual(a,b);
+  assert.ok(a.landFraction>.34&&a.landFraction<.50,JSON.stringify(a));
+  assert.ok(a.mountainFractionOfLand<.35,JSON.stringify(a));
+  assert.equal(a.total,a.land+a.ocean);
+  assert.equal(a.land,a.highMountain+a.highland+a.hills+a.lowland);
+  for(let i=0;i<500;i++){
+    const d=directionAt(-85+170*i/499,-180+360*((i*71)%499)/499);
+    const t=terrainSample(d);
+    assert.ok(Number.isFinite(t.heightMeters));
+    assert.ok(t.heightMeters<=4700);
+    if(t.land)assert.ok(t.heightMeters>0);else assert.ok(t.heightMeters<0);
+    close(terrainHeight(d),t.heightMeters,1e-9);
+  }
+});
+
+test('S05: spawn is above sea and has reasonable regional slope',()=>{
+  const s=chooseSpawn();
+  assert.ok(s.heightMeters>0&&s.heightMeters<650);
+  assert.ok(s.slope<.22);
+  close(Math.hypot(...s.direction),1,1e-14);
+});
+
+test('S06: tangent quadtree fully partitions the player neighborhood',()=>{
+  for(const [px,pz] of [[0,0],[175,130],[1200,-800]]){
+    const tiles=selectTiles(px,pz);
+    assert.ok(tiles.length>0&&tiles.length<2500,'tile budget '+tiles.length);
+    assert.ok(tiles.some(t=>t.size===64&&t.x<=px&&px<=t.x+64&&t.z<=pz&&pz<=t.z+64));
+    for(let k=0;k<70;k++){
+      const x=px-2700+k*79.871,z=pz-2400+(k*53.377)%4800;
+      const count=tiles.filter(t=>x>t.x+1e-4&&x<t.x+t.size-1e-4&&z>t.z+1e-4&&z<t.z+t.size-1e-4).length;
+      assert.equal(count,1,`gap or overlap at (${x},${z}), count=${count}`);
+    }
+  }
+});
+
+test('S07: shared vertices match between neighboring local chunks',()=>{
+  const f=createTangentFrame(chooseSpawn().direction);
+  const a=tileMesh(f,{x:0,z:0,size:64,id:'a'},8);
+  const b=tileMesh(f,{x:64,z:0,size:64,id:'b'},8);
+  for(let j=0;j<=8;j++){
+    const ia=3*(j*9+8),ib=3*j*9;
+    for(let c=0;c<3;c++)close(a.vertices[ia+c],b.vertices[ib+c],1e-7,'shared vertex');
+  }
+  assert.equal(a.indices.length,8*8*6);
+  for(const [x,z] of [[8,8],[17,17],[32,31],[40,50]]){
+    const y=meshGroundY(a,x,z);
+    assert.ok(Number.isFinite(y),'collision mesh sample');
+    const exact=worldToTangent(f,directionFromTangent(f,x,z),terrainHeight(directionFromTangent(f,x,z)))[1];
+    assert.ok(Math.abs(y-exact)<3,'near collision vs analytic surface: '+(y-exact));
+  }
+  assert.equal(meshGroundY(a,100,10),null);
+});
+
+test('S08: negative input and invalid mesh resolution rejected',()=>{
+  assert.throws(()=>faceDirection('+X',2,0));
+  assert.throws(()=>directionFromTangent(createTangentFrame([1,0,0]),NaN,0));
+  assert.throws(()=>selectTiles(NaN,0));
+  assert.throws(()=>tileMesh(createTangentFrame([1,0,0]),{x:0,z:0,size:64},1));
+});
