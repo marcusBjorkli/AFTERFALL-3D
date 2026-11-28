@@ -74,7 +74,7 @@ function terrainGeometry(m){
     const ca=paint(heightFromLocal(vertices[3*a],vertices[3*a+1],vertices[3*a+2])).multiplyScalar(.67);
     const cb=paint(heightFromLocal(vertices[3*b],vertices[3*b+1],vertices[3*b+2])).multiplyScalar(.67);
     colors.push(ca.r,ca.g,ca.b,cb.r,cb.g,cb.b);
-    idx.push(a,b,k,a===b?k:k,b,k+1); // two side triangles
+    idx.push(a,b,k,k,b,k+1); // two side triangles
   }
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));
@@ -99,7 +99,7 @@ function analyticGround(x,z){
 function makeMesh(tile){
   const started=performance.now(),data=tileMesh(frame,tile),geom=terrainGeometry(data);
   const mesh=new THREE.Mesh(geom,terrainMat);
-  mesh.frustumCulled=false;mesh.material.wireframe=wire;
+  mesh.frustumCulled=true;mesh.material.wireframe=wire;
   scene.add(mesh);active.set(tile.id,{data,mesh});built++;
   maxBuildMs=Math.max(maxBuildMs,performance.now()-started);
 }
@@ -209,14 +209,14 @@ function lookMove(dx,dy,sensitivity=.004){
 }
 function initInput(){
   document.addEventListener('keydown',e=>{
-    if(e.target.closest('button'))return;
+    if(e.target.matches('input,textarea,select'))return;
     if(e.code==='Space'){if(!e.repeat)jump();e.preventDefault();return}
     if(e.key.toLowerCase()==='v'&&!e.repeat){setGlobe(!globe);return}
     keys.add(e.key.toLowerCase());
   });
   document.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
   window.addEventListener('blur',()=>keys.clear());
-  renderer.domElement.addEventListener('click',()=>{if(!globe&&matchMedia('(pointer:fine)').matches)renderer.domElement.requestPointerLock?.().catch?.(()=>{})});
+  renderer.domElement.addEventListener('click',()=>{if(!globe&&matchMedia('(pointer:fine)').matches){try{const p=renderer.domElement.requestPointerLock?.();p?.catch?.(()=>{})}catch{}}});
   document.addEventListener('mousemove',e=>{if(document.pointerLockElement===renderer.domElement&&!globe)lookMove(e.movementX,e.movementY,.002)});
   const look=$('lookZone');
   look.addEventListener('pointerdown',e=>{lookDrag={id:e.pointerId,x:e.clientX,y:e.clientY};look.setPointerCapture(e.pointerId);e.preventDefault()});
