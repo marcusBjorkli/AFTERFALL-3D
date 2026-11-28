@@ -340,6 +340,14 @@ try{
   window.AFTERFALL_EARTH_LAB=Object.freeze({
     getHydrologySummary:()=>hydro?drainageSummary(hydro.drainage):null,
     getMoveDiagnostics:()=>({...moveDebug,keys:Array.from(keys),globe,bootReady}),
+    probeGround:(x=0,z=0)=>{
+      const candidates=[...active.values()].filter(r=>contains(r.data.tile,x,z)).map(r=>({
+        tile:r.data.tile.id,size:r.data.tile.size,
+        xyz:[r.data.tile.x,r.data.tile.z],
+        groundY:meshGroundY(r.data,x,z)
+      }));
+      return {x,z,candidates,ground:findGround(x,z),analytic:analyticGround(x,z)};
+    },
     revision:EARTH_LAB_REV,profile,survey,runAudit:()=>({profile:profile(),survey:survey(2048),activeTiles:active.size,collisionReady:!!findGround(player.x,player.z)}),
     getPlayer:()=>({direction:directionFromTangent(frame,player.x,player.z),x:player.x,z:player.z}),getStreaming:()=>({active:active.size,pending:queue.length,built,disposed,maxBuildMs,fps})
   });
