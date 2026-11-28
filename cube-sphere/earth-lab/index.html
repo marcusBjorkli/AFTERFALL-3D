@@ -30,7 +30,7 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.m
 import {
   EARTH_LAB_REV,EARTH_SEED,R,CHUNK_METERS,EDIT_TARGET_METERS,chooseSpawn,
   createTangentFrame,directionFromTangent,worldToTangent,terrainSample,terrainHeight,
-  selectTiles,tileMesh,meshGroundY,profile,survey,faceDirection
+  selectTiles,tileMesh,meshGroundY,profile,survey,continentalReliefSurvey,faceDirection
 } from './earth-model.mjs';
 import {buildEarthHydrology,drainageSummary} from './hydrology-model.mjs';
 
@@ -284,7 +284,7 @@ function initInput(){
   };
   $('audit').onclick=()=>{
     const s=survey(1024),near=findGround(player.x,player.z);
-    diagnostic={...profile(),survey:s,tiles:{active:active.size,pending:queue.length},
+    diagnostic={...profile(),survey:s,continentalRelief:continentalReliefSurvey(2048),hydrology:hydro?drainageSummary(hydro.drainage):null,tiles:{active:active.size,pending:queue.length},
       player:{x:player.x,z:player.z,collisionFromMesh:!!near,collisionTileMeters:near?.size??null},
       note:'Browser/WebGL appearance, streaming and collision require manual verification'};
     $('report').textContent=JSON.stringify(diagnostic,null,2);
