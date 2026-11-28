@@ -1,6 +1,6 @@
-<!doctype html><html lang="nb"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AFTERFALL · E.4A.3.2.2A.3.9.1.3.2</title><style>
+<!doctype html><html lang="nb"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AFTERFALL · E.4A.3.2.2A.3.9.1.3.3</title><style>
 *{box-sizing:border-box}html,body{margin:0;overflow:hidden;background:#15221d;color:#edf5eb;font:14px system-ui,sans-serif}canvas{display:block;touch-action:none}#panel{position:absolute;top:12px;left:12px;max-width:min(420px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;padding:14px;background:#13201ee8;border:1px solid #71907a;border-radius:6px}h1{margin:0 0 6px;font-size:19px}small{color:#bbcbbd}p{margin:8px 0;line-height:1.5}button,select{font:inherit;color:#eef5ec;background:#304b3c;border:1px solid #71907a;border-radius:4px;padding:7px;margin:3px 2px 3px 0}#hud,#perf{white-space:pre-line;font-variant-numeric:tabular-nums}#error{color:#ffb8ab}#reticle{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none}#loading{position:absolute;inset:0;display:grid;place-content:center;background:#15231d;z-index:4}#loading[hidden]{display:none}</style></head><body>
-<div id="loading">Genererer sfærisk testterreng …</div><div id="panel"><h1>AFTERFALL · E.4A.3.2.2A.3.9.1.3.2</h1><small>Early Gameplay Integration · felles verdensmotor</small><p id="modeLabel"></p><button id="modeSwitch">Utviklermodus</button><div id="gamePanel"><p id="gamePosition"></p><p id="gameMotion"></p><p>WASD: gå · Shift: løp · Mellomrom: hopp · mus/piltaster: se · Esc: frigi mus</p><small>6 kubeflater · 16384 m nominell side / senterbue. Inventar og overlevelse kommer i egne integrasjonstrinn. Hav er foreløpig visuelt.</small></div><div id="developerPanel" hidden><p id="hud"></p><p>WASD: gå · Shift: løp / rask utviklerferdsel · Mellomrom: hopp · piltaster: se · klikk på terreng: musestyring · Esc: frigi mus · V: globus</p><button id="globe">Globus / spiller</button><small>Globus: dra med venstre museknapp i alle retninger; rull for zoom. WASD/piltaster er deaktivert i globus.</small><button id="audit">Kjør terrengtest</button><button id="integrationAudit">Integrasjonstest</button><button id="hierarchyAudit">Quadtree-test</button><button id="geoAudit">Geografitest (100 frø)</button><button id="mountainAudit">Fjellkjedetest (100 frø)</button><button id="mountainCopy">Kopier fjellrapport</button><p id="mountainStatus"></p><label>Fjellkjede <select id="mountainSelect"></select></label><button id="mountainJump">Besøk fjellrygg</button><button id="geoCopy">Kopier geografi</button><p id="geoStatus"></p><label>Verdensfrø <input id="geoSeed" type="number" min="0" max="4294967295" step="1" style="width:130px"></label><button id="geoLoad">Generer ny verden</button><button id="hierarchyCopy">Kopier Quadtree</button><button id="export">Eksporter JSON</button><button id="copy">Kopier JSON</button><p id="perf"></p><details open><summary>Radial spillerfysikk</summary><p id="physicsHud" style="white-space:pre-line"></p><button id="modePhysics">Modus: fysisk spiller</button><button id="physicsAudit">Fysikktest</button><button id="physicsQuick">60 s fysikk</button><button id="physicsFull">15 min fysikk</button><button id="physicsStop">Stopp fysikk</button><button id="dropTest">Fall 10 m</button><button id="physicsDebug">Vis kapsel (globus)</button><button id="physicsCopy">Kopier fysikk</button><button id="physicsExport">Eksporter fysikk</button><p id="physicsStatus"></p><small>WASD: gå · Shift: løp · Mellomrom: hopp. Hav er foreløpig kun grafikk.</small></details><details open><summary>Automatisk belastningstest</summary><button id="quickStress">Hurtigtest</button><button id="fullStress">15 min test</button><button id="stopStress">Stopp</button><button id="copyStress">Kopier belastning</button><button id="exportStress">Eksporter belastning</button><button id="copyCamera">Kopier kamera</button><p id="stressStatus"></p><small>Hold fanen synlig. Hurtigtest dekker rutene; 15 min kreves for langtidsmåling.</small></details><textarea id="reportText" hidden readonly rows="5" style="width:100%"></textarea><div><select id="edge"></select><button id="jump">Gå til kant</button><button id="traverse">Kryss kant</button></div><small>16384 m nominell side og senterbue; radial projeksjon med varierende lokal målestokk. Bygging og vedvarende lagring er ikke aktivert.</small></div><p id="status"></p><p id="error"></p></div><div id="reticle">+</div>
+<div id="loading">Genererer sfærisk testterreng …</div><div id="panel"><h1>AFTERFALL · E.4A.3.2.2A.3.9.1.3.3</h1><small>Early Gameplay Integration · felles verdensmotor</small><p id="modeLabel"></p><button id="modeSwitch">Utviklermodus</button><div id="gamePanel"><p id="gamePosition"></p><p id="gameMotion"></p><p>WASD: gå · Shift: løp · Mellomrom: hopp · mus/piltaster: se · Esc: frigi mus</p><small>6 kubeflater · 16384 m nominell side / senterbue. Inventar og overlevelse kommer i egne integrasjonstrinn. Hav er foreløpig visuelt.</small></div><div id="developerPanel" hidden><p id="hud"></p><p>WASD: gå · Shift: løp / rask utviklerferdsel · Mellomrom: hopp · piltaster: se · klikk på terreng: musestyring · Esc: frigi mus · V: globus</p><button id="globe">Globus / spiller</button><label>Globusrelieff <select id="globeRelief"><option value="atlas">Kartvisning 6 %</option><option value="physical">Fysisk høyde 100 %</option></select></label><small>Globus: dra med venstre museknapp i alle retninger; rull for zoom. WASD/piltaster er deaktivert i globus.</small><button id="audit">Kjør terrengtest</button><button id="integrationAudit">Integrasjonstest</button><button id="hierarchyAudit">Quadtree-test</button><button id="geoAudit">Geografitest (100 frø)</button><button id="mountainAudit">Fjellkjedetest (100 frø)</button><button id="mountainCopy">Kopier fjellrapport</button><p id="mountainStatus"></p><label>Fjellkjede <select id="mountainSelect"></select></label><button id="mountainJump">Besøk fjellrygg</button><button id="geoCopy">Kopier geografi</button><p id="geoStatus"></p><label>Verdensfrø <input id="geoSeed" type="number" min="0" max="4294967295" step="1" style="width:130px"></label><button id="geoLoad">Generer ny verden</button><button id="hierarchyCopy">Kopier Quadtree</button><button id="export">Eksporter JSON</button><button id="copy">Kopier JSON</button><p id="perf"></p><details open><summary>Radial spillerfysikk</summary><p id="physicsHud" style="white-space:pre-line"></p><button id="modePhysics">Modus: fysisk spiller</button><button id="physicsAudit">Fysikktest</button><button id="physicsQuick">60 s fysikk</button><button id="physicsFull">15 min fysikk</button><button id="physicsStop">Stopp fysikk</button><button id="dropTest">Fall 10 m</button><button id="physicsDebug">Vis kapsel (globus)</button><button id="physicsCopy">Kopier fysikk</button><button id="physicsExport">Eksporter fysikk</button><p id="physicsStatus"></p><small>WASD: gå · Shift: løp · Mellomrom: hopp. Hav er foreløpig kun grafikk.</small></details><details open><summary>Automatisk belastningstest</summary><button id="quickStress">Hurtigtest</button><button id="fullStress">15 min test</button><button id="stopStress">Stopp</button><button id="copyStress">Kopier belastning</button><button id="exportStress">Eksporter belastning</button><button id="copyCamera">Kopier kamera</button><p id="stressStatus"></p><small>Hold fanen synlig. Hurtigtest dekker rutene; 15 min kreves for langtidsmåling.</small></details><textarea id="reportText" hidden readonly rows="5" style="width:100%"></textarea><div><select id="edge"></select><button id="jump">Gå til kant</button><button id="traverse">Kryss kant</button></div><small>16384 m nominell side og senterbue; radial projeksjon med varierende lokal målestokk. Bygging og vedvarende lagring er ikke aktivert.</small></div><p id="status"></p><p id="error"></p></div><div id="reticle">+</div>
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js';
 /* E.4A.3.2.2A — topology adapter; independent of Three.js and saves.
@@ -95,7 +95,7 @@ function worldTopologySelfTest(divisions=8,radius=1000){
 
 // World scale: 4096 m nominal face coordinates AND centerline surface arc.
 // Radial cube projection is not equal-area; actual local lengths vary.
-const GAME_REV='E.4A.3.2.2A.3.9.1.3.2',FACE_SIZE=16384;
+const GAME_REV='E.4A.3.2.2A.3.9.1.3.3',FACE_SIZE=16384;
 const DEFAULT_SEED=206414,GEO_REV='A.3.9.1.3.1-geo-v1';
 function validSeed(value){if(typeof value==='string'){if(!/^\d{1,10}$/.test(value))throw RangeError('Seed must be an unsigned 32-bit integer');value=Number(value)}if(!Number.isInteger(value)||value<0||value>4294967295)throw RangeError('Seed must be an unsigned 32-bit integer');return value>>>0}
 function initialSeed(){const raw=typeof location==='undefined'?null:new URLSearchParams(location.search).get('seed');return raw===null?DEFAULT_SEED:validSeed(raw)}
@@ -110,7 +110,7 @@ function noise(x,y,z,seed=SEED){
    Continental caps are distorted with 3D noise and calibrated on an
    equal-area spherical sample. Plate motions are stylized geological
    proxies, not a time-evolving plate tectonics simulation. */
-const BASE_GEO_MAX=1050,GEO_MAX=4500,GEO_MIN=-500,MOUNTAIN_REV='A.3.9.1.3.2-ridge-v1';
+const BASE_GEO_MAX=1050,GEO_MAX=4500,GEO_MIN=-500,MOUNTAIN_REV='A.3.9.1.3.3-massif-v1';
 function geoRandom(seed){
  let a=(seed^0x9e3779b9)>>>0;
  return ()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296};
@@ -172,7 +172,7 @@ function mWalk(center,tangent,length,steps,phase,curvature){
  }return nodes
 }
 function createMountainSystem(inputSeed,base=createGeography(inputSeed)){
- const seed=validSeed(inputSeed),random=geoRandom(seed^0x43a73e91),chains=[],segments=[];
+ const seed=validSeed(inputSeed),random=geoRandom(seed^0x43a73e91),chains=[],segments=[],branches=[],peaks=[];
  const primaryCount=1+Math.floor(random()*2),secondaryCount=1+Math.floor(random()*3);
  const pool=geoSampleDirections(256,random()*256).map(d=>({d,...base.sample(d)})).filter(x=>x.land);
  const ranked=pool.sort((a,b)=>(b.upliftPotential*1.7+Math.min(.5,b.continental))-(a.upliftPotential*1.7+Math.min(.5,a.continental)));
@@ -207,7 +207,52 @@ function createMountainSystem(inputSeed,base=createGeography(inputSeed)){
   chains.push(c);
   for(let i=0;i<nodes.length-1;i++){
    const a=nodes[i],b=nodes[i+1],e=sub(b.direction,a.direction),inv=1/dot(e,e),mid=mul(add(a.direction,b.direction),.5),reach=(Math.max(a.halfWidthMeters,b.halfWidthMeters)/R)+Math.hypot(...e)*.5;
-   segments.push({chainId:id,a:a.direction,e,inv,mid,reach2:reach*reach,ha:a.crestMeters,hb:b.crestMeters,wa:a.halfWidthMeters/R,wb:b.halfWidthMeters/R,fa:i===0?0:1,fb:i===nodes.length-2?0:1});
+   segments.push({chainId:id,order:0,a:a.direction,e,inv,mid,reach2:reach*reach,ha:a.crestMeters,hb:b.crestMeters,wa:a.halfWidthMeters/R,wb:b.halfWidthMeters/R,fa:i===0?0:1,fb:i===nodes.length-2?0:1});
+  }
+ }
+ // Details use their own RNG stream; adding details cannot move existing
+ // main spines or alter the original sequence of generated chain parameters.
+ const detail=geoRandom(seed^0x89dca17b);
+ function branch(c,parent,anchor,index,order){
+  const i=parent.nodes.indexOf(anchor),a=anchor.direction,along=mTangent(a,parent.nodes[Math.min(i+1,parent.nodes.length-1)].direction);
+  const sign=detail()<.5?-1:1,angle=sign*(.65+detail()*1.05),heading=unit(add(mul(along,Math.cos(angle)),mul(cross(a,along),Math.sin(angle))));
+  const len=(order===1?(c.type==='primary'?1200:700):400)+detail()*(order===1?(c.type==='primary'?2800:1800):1100);
+  const width=(order===1?320:130)+detail()*(order===1?650:280),steps=order===1?8:5,phase=detail()*Math.PI*2;
+  const dirs=mWalk(a,heading,len,steps,phase,.06+detail()*.13),id=parent.id+'-B'+index,phase2=detail()*6.28318530718;
+  let arc=0;
+  const nodes=dirs.map((d,j)=>{
+   if(j)arc+=mDist(d,dirs[j-1]);const t=j/steps;
+   const crest=j===0?anchor.crestMeters:j===steps?0:Math.min(c.targetPeakMeters,anchor.crestMeters*Math.pow(1-t,.74)*(.82+.18*Math.cos(t*7+phase2)));
+   return {id:id+'-N'+j,parentId:j?id+'-N'+(j-1):anchor.id,direction:d,crestMeters:crest,halfWidthMeters:width*(.65+.35*Math.sin(Math.PI*t)),arcMeters:arc};
+  });
+  const b={id,chainId:c.id,parentId:parent.id,anchorId:anchor.id,order,lengthMeters:arc,nodes};branches.push(b);
+  for(let j=0;j<nodes.length-1;j++){
+   const a=nodes[j],b=nodes[j+1],e=sub(b.direction,a.direction),inv=1/dot(e,e),mid=mul(add(a.direction,b.direction),.5),reach=Math.max(a.halfWidthMeters,b.halfWidthMeters)/R+Math.hypot(...e)*.5;
+   segments.push({chainId:c.id,order,a:a.direction,e,inv,mid,reach2:reach*reach,ha:a.crestMeters,hb:b.crestMeters,wa:a.halfWidthMeters/R,wb:b.halfWidthMeters/R,fa:1,fb:j===nodes.length-2?0:1});
+  }
+  return b
+ }
+ function peak(c,parent,n,index){
+  const i=parent.nodes.indexOf(n),d=n.direction,t=mTangent(d,parent.nodes[Math.min(i+1,parent.nodes.length-1)].direction),side=unit(cross(d,t)),angle=detail()*Math.PI;
+  const x=unit(add(mul(t,Math.cos(angle)),mul(side,Math.sin(angle)))),y=unit(cross(d,x)),major=350+detail()*900,minor=major*(.36+detail()*.42);
+  const h=Math.min(c.targetPeakMeters,n.crestMeters*(1.06+detail()*.18));
+  const p={id:parent.id+'-P'+index,chainId:c.id,parentId:parent.id,anchorId:n.id,direction:d,axisX:x,axisY:y,majorMeters:major,minorMeters:minor,targetMeters:h};
+  peaks.push(p);
+ }
+ for(const c of chains){
+  const count=(c.type==='primary'?8:4)+Math.floor(detail()*(c.type==='primary'?9:5)),anchors=c.nodes.slice(3,-3).filter(n=>n.crestMeters>450);
+  // Evenly stratified, jittered anchor sampling; anchor positions are
+  // generated, never fixed geographic coordinates.
+  for(let j=0;j<count;j++){
+   const n=anchors[Math.min(anchors.length-1,Math.floor((j+detail())*anchors.length/count))];
+   const b=branch(c,c,n,j+1,1);
+   if(j%3===0){const a=b.nodes[2+Math.floor(detail()*3)];branch(c,b,a,1,2)}
+   if(j%2===0)peak(c,b,b.nodes[1+Math.floor(detail()*2)],j+1)
+  }
+  const apex=c.nodes.find(n=>n.id===c.apexNodeId);peak(c,c,apex,0);
+  const massifCount=c.type==='primary'?5:3;
+  for(let j=0;j<massifCount;j++){
+   const n=anchors[Math.min(anchors.length-1,Math.floor((j+detail())*anchors.length/massifCount))];peak(c,c,n,j+1)
   }
  }
  // Compact continuous ridge influences. Linear short-chord interpolation
@@ -219,14 +264,33 @@ function createMountainSystem(inputSeed,base=createGeography(inputSeed)){
    const mx=x-s.mid[0],my=y-s.mid[1],mz=z-s.mid[2];if(mx*mx+my*my+mz*mz>s.reach2)continue;
    const dx=x-s.a[0],dy=y-s.a[1],dz=z-s.a[2],t=clamp((dx*s.e[0]+dy*s.e[1]+dz*s.e[2])*s.inv,0,1),w=s.wa+(s.wb-s.wa)*t;
    const u=dx-s.e[0]*t,v=dy-s.e[1]*t,p=dz-s.e[2]*t,q=(u*u+v*v+p*p)/(w*w);if(q>=1)continue;
-   const weight=geoSmooth(1-Math.sqrt(q)),crest=s.ha+(s.hb-s.ha)*t;
+   const a=1-Math.sqrt(q),weight=.32*geoSmooth(a)+.68*Math.pow(a,s.order?1.65:2.2),crest=s.ha+(s.hb-s.ha)*t;
    const endFade=geoSmooth(s.fa+(s.fb-s.fa)*t),target=baseHeight+Math.max(0,crest-baseHeight)*weight*endFade;
    if(target>h){h=target;chainId=s.chainId;influence=weight*endFade}
   }
-  h=Math.min(GEO_MAX,h);
+  // Anisotropic summit caps and seed-derived rock rib modulation.
+  // The sharp inner ridge profile keeps neighboring peaks distinct; the
+  // broad shoulders still form a continuous mountain massif.
+  for(const p of peaks){
+   const dx=x-p.direction[0],dy=y-p.direction[1],dz=z-p.direction[2],r2=dx*dx+dy*dy+dz*dz,limit=p.majorMeters/R;
+   if(r2>limit*limit*1.02)continue;
+   const u=(dx*p.axisX[0]+dy*p.axisX[1]+dz*p.axisX[2])*R/p.majorMeters,v=(dx*p.axisY[0]+dy*p.axisY[1]+dz*p.axisY[2])*R/p.minorMeters;
+   const a=clamp(1-Math.hypot(u,v),0,1),weight=.18*geoSmooth(a)+.82*Math.pow(a,1.18);
+   const target=baseHeight+Math.max(0,p.targetMeters-baseHeight)*weight;
+   if(target>h){h=target;chainId=p.chainId;influence=weight}
+  }
+  // Texture is zero at exact crest and outside ridge support; no seam
+  // or order-dependent random numbers. High-frequency ridged relief
+  // is a first rock-rib proxy, not full geological erosion.
+  if(influence>0&&influence<1&&h-baseHeight>0){
+   const rib=1-Math.abs(noise(x*143+19,y*143-7,z*143+31,seed^0x4512)),grain=noise(x*391+3,y*391+9,z*391-11,seed^0x319);
+   const mask=4*influence*(1-influence);
+   h+=Math.max(0,h-baseHeight)*mask*(.035*rib+.012*grain);
+  }
+  h=Math.min(GEO_MAX,Math.max(baseHeight,h));
   return details?{height:h,baseHeight,chainId,influence,uplift:h-baseHeight,land:h>0}:h;
  }
- const metadata={revision:MOUNTAIN_REV,seed,primaryCount,secondaryCount,chains,segmentCount:segments.length,altitudeBounds:[GEO_MIN,GEO_MAX]};
+ const metadata={revision:MOUNTAIN_REV,seed,primaryCount,secondaryCount,chains,branches,peaks,segmentCount:segments.length,altitudeBounds:[GEO_MIN,GEO_MAX]};
  return Object.freeze({height:d=>field(d,base.height(d)),sample:d=>field(d,base.height(d),true),describe:()=>JSON.parse(JSON.stringify(metadata))});
 }
 const geography=createGeography(SEED),mountains=createMountainSystem(SEED,geography);
@@ -639,7 +703,7 @@ function physicsAudit(){
 
 
 function worldInfo(){
- return {revision:GAME_REV,seed:SEED,faceCount:6,nominalFaceSideMeters:FACE_SIZE,centerlineArcMeters:Math.PI*R/2,radiusMeters:R,equatorMeters:2*Math.PI*R,nominalFaceAreaM2:FACE_SIZE**2,nominalTotalAreaM2:6*FACE_SIZE**2,sphericalAreaM2:4*Math.PI*R*R,divisions:N,nominalGridSpacing:FACE_SIZE/N,nominalPatchSide:FACE_SIZE*PATCH/N,patches:catalog.size,localChunkSideMeters:64,localInteriorGridMeters:8,localEditTargetMeters:.1,projection:'radial cube projection; not equal-area',seaLevel:0,geographyRevision:GEO_REV,continentCount:geography.describe().continents.length,plateCount:geography.describe().plates.length,mountainRevision:MOUNTAIN_REV,primaryChains:mountains.describe().primaryCount,secondaryChains:mountains.describe().secondaryCount};
+ return {revision:GAME_REV,seed:SEED,faceCount:6,nominalFaceSideMeters:FACE_SIZE,centerlineArcMeters:Math.PI*R/2,radiusMeters:R,equatorMeters:2*Math.PI*R,nominalFaceAreaM2:FACE_SIZE**2,nominalTotalAreaM2:6*FACE_SIZE**2,sphericalAreaM2:4*Math.PI*R*R,divisions:N,nominalGridSpacing:FACE_SIZE/N,nominalPatchSide:FACE_SIZE*PATCH/N,patches:catalog.size,localChunkSideMeters:64,localInteriorGridMeters:8,localEditTargetMeters:.1,projection:'radial cube projection; not equal-area',seaLevel:0,geographyRevision:GEO_REV,continentCount:geography.describe().continents.length,plateCount:geography.describe().plates.length,mountainRevision:MOUNTAIN_REV,primaryChains:mountains.describe().primaryCount,secondaryChains:mountains.describe().secondaryCount,branches:mountains.describe().branches.length,peaks:mountains.describe().peaks.length};
 }
 function faceMeters(d,force){const a=faceUV(unit(d),force);return {face:a.face,x:(a.u+1)*FACE_SIZE/2,z:(a.v+1)*FACE_SIZE/2}}
 function directionFromMeters(face,x,z){
@@ -876,12 +940,12 @@ function geographyAudit(){
 function mountainAudit(){
  const seeds=[...new Set([SEED,206414,54859,0,4294967295])],rng=geoRandom(0x8912cd4f);while(seeds.length<100){const v=Math.floor(rng()*4294967296);if(!seeds.includes(v))seeds.push(v)}
  const dirs=geoSampleDirections(256,.61),results=[],fingerprints=new Set(),errors=[];
- let sampleCount=0,repeatCount=0,nodeCount=0,chainCount=0,primaryTotal=0,secondaryTotal=0,primaryCrossFace=0,maxRepeatError=0,minPrimaryPeak=Infinity,maxPeak=-Infinity,minLand=1,maxLand=0,minLength=Infinity,maxLength=0,minBaseLand=1;
+ let sampleCount=0,repeatCount=0,nodeCount=0,chainCount=0,primaryTotal=0,secondaryTotal=0,primaryCrossFace=0,maxRepeatError=0,minPrimaryPeak=Infinity,maxPeak=-Infinity,minLand=1,maxLand=0,minLength=Infinity,maxLength=0,minBaseLand=1,branchCount=0,secondOrderCount=0,branchNodes=0,peakCount=0,peakSamples=0,peakProminent=0,maxPeakRepeatError=0,maxBranchAnchorError=0,maxPeakSlope=0,branchFaceCrossings=0;
  const err=(seed,type,detail={})=>errors.push({seed,type,...detail});
  for(const seed of seeds){
   const base=createGeography(seed),a=createMountainSystem(seed,base),b=createMountainSystem(seed,createGeography(seed)),m=a.describe(),values=[];
   if(JSON.stringify(m)!==JSON.stringify(b.describe()))err(seed,'graphRepeat');
-  fingerprints.add(JSON.stringify(m.chains));if(m.primaryCount<1||m.primaryCount>2||m.secondaryCount<1||m.secondaryCount>3)err(seed,'count');
+  fingerprints.add(JSON.stringify([m.chains,m.branches,m.peaks]));if(m.primaryCount<1||m.primaryCount>2||m.secondaryCount<1||m.secondaryCount>3)err(seed,'count');
   let land=0,localMax=-Infinity,primaryMax=-Infinity,localCross=0;
   for(const c of m.chains){
    chainCount++;if(c.type==='primary')primaryTotal++;else secondaryTotal++;
@@ -897,6 +961,24 @@ function mountainAudit(){
    if(primary){minPrimaryPeak=Math.min(minPrimaryPeak,h);primaryMax=Math.max(primaryMax,h);minLength=Math.min(minLength,len);maxLength=Math.max(maxLength,len);if(faces.size>1){primaryCrossFace++;localCross++}if(h<3800||h>4500)err(seed,'primaryPeak',{chain:c.id,h});}
    minBaseLand=Math.min(minBaseLand,c.baseLandFraction);maxPeak=Math.max(maxPeak,h);localMax=Math.max(localMax,h);
   }
+  const parents=new Map([...m.chains,...m.branches].map(c=>[c.id,c]));
+  for(const c of m.chains){const count=m.branches.filter(b=>b.parentId===c.id&&b.order===1).length;if(count<(c.type==='primary'?8:4)||count>(c.type==='primary'?16:8))err(seed,'branchCount',{chain:c.id,count})}
+  for(const br of m.branches){
+   branchCount++;if(br.order===2)secondOrderCount++;const parent=parents.get(br.parentId),anchor=parent?.nodes.find(n=>n.id===br.anchorId),root=br.nodes[0];
+   if(!anchor||root.parentId!==anchor.id||br.order!==(parent.order??0)+1||parent.chainId&&parent.chainId!==br.chainId)err(seed,'branchParent',{id:br.id});
+   else{const delta=mDist(anchor.direction,root.direction);maxBranchAnchorError=Math.max(maxBranchAnchorError,delta);if(delta>1e-7)err(seed,'branchAnchor',{id:br.id,delta})}
+   if(new Set(br.nodes.map(n=>faceUV(n.direction).face)).size>1)branchFaceCrossings++;
+   let len=0;for(let i=0;i<br.nodes.length;i++){const n=br.nodes[i];branchNodes++;if(i){len+=mDist(n.direction,br.nodes[i-1].direction);if(n.parentId!==br.nodes[i-1].id)err(seed,'branchLink',{id:n.id})}const h=a.height(n.direction);if(!Number.isFinite(h)||h>GEO_MAX+1e-8||Math.abs(Math.hypot(...n.direction)-1)>1e-12)err(seed,'branchHeight',{id:n.id,h})}
+   if(Math.abs(len-br.lengthMeters)>1e-6||len<400||len>4000.001)err(seed,'branchLength',{id:br.id,len});
+  }
+  for(const p of m.peaks){
+   peakCount++;const parent=parents.get(p.parentId),anchor=parent?.nodes.find(n=>n.id===p.anchorId),h=a.height(p.direction),repeat=b.height(p.direction),delta=Math.abs(h-repeat);maxPeakRepeatError=Math.max(maxPeakRepeatError,delta);
+   if(!anchor||mDist(anchor.direction,p.direction)>1e-7||h+1e-6<p.targetMeters||h>GEO_MAX||delta!==0)err(seed,'peak',{id:p.id,h,target:p.targetMeters,delta});
+   // Four radial sample directions around the generated summit. Actual
+   // prominence is measured, not assumed: nearby larger massifs may win.
+   let downs=0;for(const t of [p.axisX,mul(p.axisX,-1),p.axisY,mul(p.axisY,-1)]){const meters=150,d=unit(add(mul(p.direction,Math.cos(meters/R)),mul(t,Math.sin(meters/R)))),v=a.height(d);peakSamples++;if(h-v>15)downs++;maxPeakSlope=Math.max(maxPeakSlope,Math.atan2(Math.abs(h-v),meters*(R+h)/R)*180/Math.PI);if(!Number.isFinite(v)||v>GEO_MAX)err(seed,'peakProfile',{id:p.id,v})}
+   if(downs>=3)peakProminent++;
+  }
   for(const d of dirs){const h=a.height(d),q=a.sample(d);values.push(h);sampleCount++;if(h>0)land++;if(!Number.isFinite(h)||h<GEO_MIN||h>GEO_MAX||q.height!==h||h+1e-9<q.baseHeight)err(seed,'height',{h});}
   for(let i=dirs.length-1;i>=0;i--){const delta=Math.abs(b.height(dirs[i])-values[i]);repeatCount++;maxRepeatError=Math.max(maxRepeatError,delta);if(delta!==0)err(seed,'heightRepeat',{i,delta})}
   const fraction=land/dirs.length;minLand=Math.min(minLand,fraction);maxLand=Math.max(maxLand,fraction);if(fraction<.25||fraction>.85)err(seed,'landOcean',{fraction});
@@ -906,7 +988,30 @@ function mountainAudit(){
  let seamChecks=0,maxSeamError=0;
  for(let i=0;i<topo.nodeCount;i++){const d=topo.normal(i),aliases=topo.aliases(i);if(aliases.length<2)continue;for(const alias of aliases){const p=faceMeters(d,alias.face),v=directionFromMeters(alias.face,clamp(p.x,0,FACE_SIZE),clamp(p.z,0,FACE_SIZE)),e=Math.abs(height(d)-height(v));seamChecks++;maxSeamError=Math.max(maxSeamError,e)}}
  if(maxSeamError>1e-7)err(SEED,'seamHeight',{maxSeamError});
- return {revision:GAME_REV,mountainRevision:MOUNTAIN_REV,ok:errors.length===0,activeSeed:SEED,seedCount:seeds.length,uniqueGraphs:fingerprints.size,chainCount,primaryTotal,secondaryTotal,nodeCount,sampleCount,repeatCount,maxRepeatError,primaryCrossFace,minPrimaryPeak,maxPeak,minPrimaryLength:minLength,maxPrimaryLength:maxLength,minBaseLandFraction:minBaseLand,minFinalLandFraction:minLand,maxFinalLandFraction:maxLand,seamChecks,maxSeamError,errorCount:errors.length,errors:errors.slice(0,80),active:mountains.describe(),seedResults:results,limitations:['Main spine graph only; detailed branches, peaks, valley carving, passes, ice and hydrology deferred','Some ridge belts uplift former ocean areas; base continental map is not preserved exactly','Coarse seed tests, not exhaustive rendered-world tests']};
+ return {revision:GAME_REV,mountainRevision:MOUNTAIN_REV,ok:errors.length===0,activeSeed:SEED,seedCount:seeds.length,uniqueGraphs:fingerprints.size,chainCount,primaryTotal,secondaryTotal,nodeCount,sampleCount,repeatCount,maxRepeatError,primaryCrossFace,minPrimaryPeak,maxPeak,minPrimaryLength:minLength,maxPrimaryLength:maxLength,minBaseLandFraction:minBaseLand,minFinalLandFraction:minLand,maxFinalLandFraction:maxLand,seamChecks,maxSeamError,errorCount:errors.length,errors:errors.slice(0,80),active:mountains.describe(),branchCount,secondOrderCount,branchNodes,branchFaceCrossings,peakCount,peakSamples,peakProminent,maxPeakRepeatError,maxBranchAnchorError,maxPeakSlope,seedResults:results,limitations:['Seeded branches and anisotropic peaks implemented; valley carving, engineered pass routes, full cliff geology, ice and hydrology deferred','Some ridge belts uplift former ocean areas; base continental map is not preserved exactly','Coarse seed tests, not exhaustive rendered-world tests']};
+}
+const GLOBE_RELIEF=.06;
+function globePoint(p,scale){const r=Math.hypot(...p);return mul(p,(R+(r-R)*scale)/r)}
+function buildGlobeAtlas(scale=GLOBE_RELIEF){
+ const positions=[],indices=[],water=[],samples=[];
+ for(let id=0;id<topo.nodeCount;id++){positions.push(...globePoint(point(id),scale));samples.push(heights[id])}
+ for(const face of CUBE_FACES)for(let j=0;j<N;j++)for(let i=0;i<N;i++){
+  const a=topo.id(face,i,j),b=topo.id(face,i+1,j),c=topo.id(face,i+1,j+1),d=topo.id(face,i,j+1);
+  for(const t of [[a,b,c],[a,c,d]]){
+   indices.push(...t);const wet=[];
+   for(let k=0;k<3;k++){const u=t[k],v=t[(k+1)%3],h=heights[u],q=heights[v],p=positions.slice(u*3,u*3+3),z=positions.slice(v*3,v*3+3);if(h<=0)wet.push(topo.position(u));if(h*q<0)wet.push(add(p,mul(sub(z,p),h/(h-q))))}
+   for(let k=1;k<wet.length-1;k++)water.push(...wet[0],...wet[k],...wet[k+1])
+  }
+ }
+ return {positions,indices,water,samples}
+}
+function globeReliefAudit(){
+ const data=buildGlobeAtlas(),original=height([1,0,0]);let maxError=0,maxAbove=0,maxBelow=0;
+ for(let id=0;id<topo.nodeCount;id++){
+  const r=Math.hypot(...data.positions.slice(id*3,id*3+3)),h=Math.hypot(...point(id))-R;
+  maxError=Math.max(maxError,Math.abs(r-R-h*GLOBE_RELIEF));maxAbove=Math.max(maxAbove,r-R);maxBelow=Math.min(maxBelow,r-R);
+ }
+ return {ok:maxError<1e-7&&maxAbove<=GEO_MAX*GLOBE_RELIEF+.001&&original===height([1,0,0]),scale:GLOBE_RELIEF,maxError,maxAbove,maxBelow,maxReliefRatio:maxAbove/R,vertices:topo.nodeCount,triangles:data.indices.length/3,waterTriangles:data.water.length/9,physicalHeightUnchanged:original===height([1,0,0])}
 }
 const $=id=>document.getElementById(id);
 try{
@@ -973,7 +1078,7 @@ function processQueue(d){
 }
 function visibleRadius(d){const p=patchAt(d),g=active.get(p.id)?.data;return g?meshHeight(d,p,g):null}
 let frameMs=0,fps=0,lastPlan=0,lastHud=0;
-function runtimeStats(){const lod=[0,0,0,0];let terrainTriangles=0,waterTriangles=0,liveGeometries=0,hierarchyLeaves=0;const leafDepths=new Array(7).fill(0);for(const a of active.values()){lod[a.data.lod]++;hierarchyLeaves+=a.data.leaves.length;for(const l of a.data.leaves)leafDepths[l.depth]++;terrainTriangles+=a.data.indices.length/3;waterTriangles+=a.data.water.length/9;liveGeometries+=1+(a.water?1:0)}return {fps,frameMs,activeChunks:active.size,pendingChunks:pending.size,incrementalJob:buildJob?.id??null,lod,hierarchyLeaves,leafDepths,terrainTriangles,waterTriangles,liveGeometries,gpuGeometries:renderer.info.memory.geometries,drawCalls:renderer.info.render.calls,avgGenerationMs:metrics.built?metrics.totalGenMs/metrics.built:0,...metrics}}
+function runtimeStats(){const lod=[0,0,0,0];let terrainTriangles=0,waterTriangles=0,liveGeometries=0,hierarchyLeaves=0;const leafDepths=new Array(7).fill(0);for(const a of active.values()){lod[a.data.lod]++;hierarchyLeaves+=a.data.leaves.length;for(const l of a.data.leaves)leafDepths[l.depth]++;terrainTriangles+=a.data.indices.length/3;waterTriangles+=a.data.water.length/9;liveGeometries+=1+(a.water?1:0)}return {fps,frameMs,activeChunks:active.size,pendingChunks:pending.size,incrementalJob:buildJob?.id??null,lod,hierarchyLeaves,leafDepths,terrainTriangles,waterTriangles,liveGeometries,gpuGeometries:renderer.info.memory.geometries,atlasGeometries:atlasMeshes.length,drawCalls:renderer.info.render.calls,avgGenerationMs:metrics.built?metrics.totalGenMs/metrics.built:0,...metrics}}
 for(const p of catalog.values())install(p,3);
 for(const key of edgeGroups().keys())$('edge').add(new Option(key,key));
 let radial=new THREE.Vector3(0,0,1),forward=new THREE.Vector3(1,0,0),pitch=-.12,globe=false,travel=0,prevFace=null,crossings=0,route=null,report=null;const vec=a=>new THREE.Vector3(...a),keys=new Set(),rot=new THREE.Quaternion();
@@ -1164,7 +1269,7 @@ async function copyPhysics(){const value=physicsJSON();try{await navigator.clipb
 function exportPhysics(){const url=URL.createObjectURL(new Blob([physicsJSON()],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='afterfall-E4A322A3-physics.json';document.body.appendChild(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(url)},120000)}
 $('modePhysics').onclick=()=>resetPhysicsMode(!physicsMode);$('physicsAudit').onclick=runPhysicsAudit;
 $('physicsQuick').onclick=()=>beginPhysicalRun(false);$('physicsFull').onclick=()=>beginPhysicalRun(true);$('physicsStop').onclick=()=>finishPhysicalRun();
-$('physicsCopy').onclick=copyPhysics;$('physicsExport').onclick=exportPhysics;$('physicsDebug').onclick=()=>{if(stress||physRun)return;debugEnabled=!debugEnabled;updateDebug()};
+$('physicsCopy').onclick=copyPhysics;$('physicsExport').onclick=exportPhysics;$('physicsDebug').onclick=()=>{if(stress||physRun)return;debugEnabled=!debugEnabled;if(debugEnabled){$('globeRelief').value='physical';orbitZoom=Math.max(orbitZoom,(R+GEO_MAX+200)/R)}updateDebug()};
 $('dropTest').onclick=()=>{if(isDeveloper()&&!stress&&!physRun&&physicsMode){resetBody();body.r+=10;body.grounded=false;body.fallStart=body.r;resetMonitor()}};
 function physicalHUD(){if(!body||!physicsMode||stress||route){$('physicsHud').textContent='Utviklerbevegelse – fysikk ikke aktiv';return}const b=bodySnapshot(body);$('physicsHud').textContent='Fysikk: '+(b.grounded?'Bakke':'Luft')+' · '+b.tangentSpeed.toFixed(2)+' m/s · radial '+b.radialVelocity.toFixed(2)+' m/s\nFotkote '+b.footElevation.toFixed(2)+' m · helning '+(b.slope??0).toFixed(1)+'° · '+physicsMs.toFixed(2)+' ms\nKontakt '+b.contacts+' · hopp '+b.jumps+' · landing '+b.landings+' · blokkert '+b.blocked}
 
@@ -1212,18 +1317,31 @@ function traverse(){if(!isDeveloper()||stress||physRun)return;removeDebug();jump
 function yaw(a){if(stress)return;yawSinceSample+=a;inputYawMax=Math.max(inputYawMax,Math.abs(a)*DEG);forward.applyAxisAngle(radial,a);project()}
 function commitDirection(d){const next=vec(d).normalize();if(ensureNear(next.toArray(),false)===null){metrics.blockedMoves++;return false}const old=radial.clone();radial.copy(next);rot.setFromUnitVectors(old,radial);forward.applyQuaternion(rot);project();return true}
 function move(dir,m){const a=m/R,next=radial.clone().multiplyScalar(Math.cos(a)).addScaledVector(dir,Math.sin(a)).normalize();if(commitDirection(next.toArray()))travel+=m}
-let orbitN=[0,0,1],orbitUp=[0,1,0],orbitZoom=2.9,orbitPointer=null,orbitLast=null;
+let orbitN=[0,0,1],orbitUp=[0,1,0],orbitZoom=2.9,orbitPointer=null,orbitLast=null,atlasScene=null,atlasMeshes=[];
+function atlasMode(){return globe&&$('globeRelief').value==='atlas'}
+function terrainColorIndex(h){return h<0?0:h<5?1:h<180?2:h<800?3:h<1500?4:h<2500?5:h<3400?6:7}
+function makeAtlasScene(){
+ const data=buildGlobeAtlas(),g=new THREE.BufferGeometry(),palette=[0x897d69,0xc1b78c,0x719555,0x587b49,0x777e72,0x85847e,0xaaa9a4,0xd5d5d1].map(v=>new THREE.Color(v)),colors=[];
+ for(const h of data.samples){const c=palette[terrainColorIndex(h)];colors.push(c.r,c.g,c.b)}
+ g.setAttribute('position',new THREE.Float32BufferAttribute(data.positions,3));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.setIndex(data.indices);g.computeVertexNormals();
+ const land=new THREE.Mesh(g,landMat);atlasScene=new THREE.Scene();atlasScene.background=scene.background;for(const light of scene.children.filter(o=>o.isLight))atlasScene.add(light.clone());atlasScene.add(land);atlasMeshes=[land];
+ if(data.water.length){const w=new THREE.BufferGeometry();w.setAttribute('position',new THREE.Float32BufferAttribute(data.water,3));w.computeVertexNormals();const sea=new THREE.Mesh(w,seaMat);atlasScene.add(sea);atlasMeshes.push(sea)}
+}
+function disposeAtlas(){if(atlasScene){for(const m of atlasMeshes){atlasScene.remove(m);m.geometry.dispose()}atlasMeshes=[];atlasScene=null}}
+function renderWorld(){if(atlasMode()){if(!atlasScene)makeAtlasScene();renderer.render(atlasScene,camera)}else{disposeAtlas();renderer.render(scene,camera)}}
+$('globeRelief').onchange=()=>{orbitZoom=Math.max(orbitZoom,atlasMode()?1.25:(R+GEO_MAX+200)/R);$('globeRelief').blur()};
+
 function toggleGlobe(){
  if(!isDeveloper()||stress||physRun||route)return;
  if(document.pointerLockElement)document.exitPointerLock();
  keys.clear();jumpQueued=false;orbitPointer=null;orbitLast=null;resetMonitor();
  globe=!globe;
- if(globe){orbitN=radial.toArray();orbitUp=forward.toArray();orbitZoom=2.9}
+ if(globe){orbitN=radial.toArray();orbitUp=forward.toArray();orbitZoom=2.9}else disposeAtlas()
 }
 renderer.domElement.addEventListener('pointerdown',e=>{if(!globe||e.button!==0)return;orbitPointer=e.pointerId;orbitLast=[e.clientX,e.clientY];renderer.domElement.setPointerCapture(e.pointerId);e.preventDefault()});
 renderer.domElement.addEventListener('pointermove',e=>{if(!globe||orbitPointer!==e.pointerId||!orbitLast)return;const o=orbitRotate(orbitN,orbitUp,e.clientX-orbitLast[0],e.clientY-orbitLast[1]);orbitN=o.n;orbitUp=o.up;orbitLast=[e.clientX,e.clientY]});
 for(const event of ['pointerup','pointercancel','lostpointercapture'])renderer.domElement.addEventListener(event,e=>{if(e.pointerId===orbitPointer){orbitPointer=null;orbitLast=null}});
-renderer.domElement.addEventListener('wheel',e=>{if(globe){e.preventDefault();orbitZoom=clamp(orbitZoom*Math.exp(e.deltaY*.001),(R+GEO_MAX+200)/R,5)}},{passive:false});
+renderer.domElement.addEventListener('wheel',e=>{if(globe){e.preventDefault();orbitZoom=clamp(orbitZoom*Math.exp(e.deltaY*.001),atlasMode()?1.25:(R+GEO_MAX+200)/R,5)}},{passive:false});
 function cameraUpdate(){const r=visibleRadius(radial.toArray())??surface(radial.toArray());if(globe){camera.position.copy(vec(orbitN)).multiplyScalar(R*orbitZoom);camera.up.copy(vec(orbitUp));camera.lookAt(0,0,0)}else{camera.position.copy(radial).multiplyScalar(physicsMode&&!stress&&!route&&body?body.r+PHYS.eye:Math.max(r,R)+1.72);camera.up.copy(radial);const b=cameraBasis(radial.toArray(),forward.toArray(),pitch);camera.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(vec(b.right),vec(b.up),vec(b.back)))}const face=faceUV(radial.toArray()).face;if(prevFace&&face!==prevFace)crossings++;prevFace=face;$('hud').textContent='Kubeflate: '+face+' | Terrengkote: '+(r-R).toFixed(2)+' m\nPlanet: R='+R.toFixed(2)+' m | Kantkryssinger: '+crossings+'\nTilbakelagt (nominell): '+travel.toFixed(1)+' m';$('reticle').style.display=globe?'none':'block';if(performance.now()-lastHud>250){lastHud=performance.now();physicalHUD();if(!isDeveloper()&&body){const p=faceMeters(body.n);$('gamePosition').textContent=p.face+' · X '+p.x.toFixed(1)+' m · Z '+p.z.toFixed(1)+' m · kote '+(body.r-R).toFixed(1)+' m';$('gameMotion').textContent=(body.grounded?'På bakken':'I luften')+' · '+magnitude(body.v).toFixed(1)+' m/s'}const a=runtimeStats();$('perf').textContent='FPS '+a.fps.toFixed(0)+' | '+a.frameMs.toFixed(1)+' ms | Chunks '+a.activeChunks+' / kø '+a.pendingChunks+'\nMakroprioritet 0/1/2/3: '+a.lod.join(' / ')+'\nQuadtree-blad: '+a.hierarchyLeaves+' | 64 m: '+a.leafDepths[6]+' | Byggesteg '+a.buildSlices+'\nTerrengtriangler: '+a.terrainTriangles+' | GPU: '+a.gpuGeometries+' | Draw calls: '+a.drawCalls+'\nGenerering snitt/maks: '+a.avgGenerationMs.toFixed(2)+' / '+a.maxGenMs.toFixed(2)+' ms | Frigjort: '+a.disposed+' | Blokkerte: '+a.blockedMoves}}
 function test(){if(!isDeveloper()||stress||physRun){$('status').textContent='Stopp aktiv test først';return report}report=streamingAudit();report.runtime=runtimeStats();$('status').textContent=(report.ok?'BESTÅTT':'FEIL')+' · '+report.lodPairs+' LOD-par · '+report.openEdges+' åpne kanter · '+report.errorCount+' avvik';console.log(report);return report}
 function reportText(){if(!report&&!stress&&!physRun&&isDeveloper())test();return JSON.stringify({...report,buildRevision:GAME_REV,integration:integrationAudit(),runtime:runtimeStats()},null,2)}
@@ -1235,7 +1353,7 @@ window.addEventListener('keydown',e=>{if(e.target.matches('select,input,textarea
 window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));window.addEventListener('blur',()=>keys.clear());renderer.domElement.addEventListener('click',()=>{if(stress||physRun||globe)return;document.activeElement?.blur();try{const p=renderer.domElement.requestPointerLock();p?.catch?.(()=>{})}catch{}});
 document.addEventListener('mousemove',e=>{if(!globe&&!stress&&!physRun&&document.pointerLockElement===renderer.domElement){recordRaw(e);if(pointerFirst){pointerFirst=false;return}yaw(-e.movementX*.002);pitch=clamp(pitch-e.movementY*.002,-1.5,1.5)}});
 window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
-window.AFTERFALL_CUBE_DIAGNOSTICS=Object.freeze({runIntegrationTest:developerOnly(integrationAudit),runOrbitTest:developerOnly(orbitAudit),runHierarchyTest:developerOnly(runHierarchyAudit),runGeographyTest:developerOnly(runGeoAudit),runMountainTest:developerOnly(runMountainAudit),getMountainReport:()=>lastMountainReport?{audit:cloneSession(lastMountainReport),runtime:runtimeStats(),world:worldInfo()}:null,getMountainModel:()=>mountains.describe(),sampleMountain:d=>mountains.sample(unit(d)),visitMountain:developerOnly(visitMountain),getGeographyReport:()=>lastGeoReport?{audit:cloneSession(lastGeoReport),runtime:runtimeStats(),world:worldInfo()}:null,getGeographyModel:()=>geography.describe(),sampleGeography:(d,seed=SEED)=>(seed===SEED?geography:createGeography(seed)).sample(unit(d)),getHierarchyReport:()=>lastHierarchyReport?{audit:cloneSession(lastHierarchyReport),runtime:runtimeStats(),world:worldInfo()}:null,runTerrainTest:developerOnly(test),runStreamingTest:developerOnly(test),runPhysicsTest:developerOnly(runPhysicsAudit),getPhysicsState:()=>body?bodySnapshot(body):null,getPhysicsReport:()=>JSON.parse(physicsJSON()),startPhysicsStress:developerOnly(beginPhysicalRun),stopPhysicsStress:developerOnly(finishPhysicalRun),runCameraTest:orientationSelfTest,getCameraDiagnostics:()=>JSON.parse(JSON.stringify(manualCamera)),resetCameraDiagnostics:developerOnly(()=>{manualCamera=newCameraRecord();resetMonitor()}),startStressTest:developerOnly(beginStress),stopStressTest:developerOnly(finishStress),getStressReport:()=>JSON.parse(stressText()),getRuntimeStats:runtimeStats,getReport:()=>JSON.parse(reportText()),getTerrainHeight:d=>height(unit(d)),getHydrologyTopology:()=>({kind:topo.kind,nodes:topo.nodeCount,seaLevel:0,outerBoundary:false}),getPlayer:()=>({face:faceUV(radial.toArray()).face,direction:radial.toArray(),crossings,elevation:(visibleRadius(radial.toArray())??surface(radial.toArray()))-R}),jumpToEdge:developerOnly(key=>{$('edge').value=key;jump()}),crossEdge:developerOnly(key=>{$('edge').value=key;traverse()})});
+window.AFTERFALL_CUBE_DIAGNOSTICS=Object.freeze({runIntegrationTest:developerOnly(integrationAudit),runOrbitTest:developerOnly(orbitAudit),runGlobeReliefTest:developerOnly(globeReliefAudit),runHierarchyTest:developerOnly(runHierarchyAudit),runGeographyTest:developerOnly(runGeoAudit),runMountainTest:developerOnly(runMountainAudit),getMountainReport:()=>lastMountainReport?{audit:cloneSession(lastMountainReport),runtime:runtimeStats(),world:worldInfo()}:null,getMountainModel:()=>mountains.describe(),sampleMountain:d=>mountains.sample(unit(d)),visitMountain:developerOnly(visitMountain),getGeographyReport:()=>lastGeoReport?{audit:cloneSession(lastGeoReport),runtime:runtimeStats(),world:worldInfo()}:null,getGeographyModel:()=>geography.describe(),sampleGeography:(d,seed=SEED)=>(seed===SEED?geography:createGeography(seed)).sample(unit(d)),getHierarchyReport:()=>lastHierarchyReport?{audit:cloneSession(lastHierarchyReport),runtime:runtimeStats(),world:worldInfo()}:null,runTerrainTest:developerOnly(test),runStreamingTest:developerOnly(test),runPhysicsTest:developerOnly(runPhysicsAudit),getPhysicsState:()=>body?bodySnapshot(body):null,getPhysicsReport:()=>JSON.parse(physicsJSON()),startPhysicsStress:developerOnly(beginPhysicalRun),stopPhysicsStress:developerOnly(finishPhysicalRun),runCameraTest:orientationSelfTest,getCameraDiagnostics:()=>JSON.parse(JSON.stringify(manualCamera)),resetCameraDiagnostics:developerOnly(()=>{manualCamera=newCameraRecord();resetMonitor()}),startStressTest:developerOnly(beginStress),stopStressTest:developerOnly(finishStress),getStressReport:()=>JSON.parse(stressText()),getRuntimeStats:runtimeStats,getReport:()=>JSON.parse(reportText()),getTerrainHeight:d=>height(unit(d)),getHydrologyTopology:()=>({kind:topo.kind,nodes:topo.nodeCount,seaLevel:0,outerBoundary:false}),getPlayer:()=>({face:faceUV(radial.toArray()).face,direction:radial.toArray(),crossings,elevation:(visibleRadius(radial.toArray())??surface(radial.toArray()))-R}),jumpToEdge:developerOnly(key=>{$('edge').value=key;jump()}),crossEdge:developerOnly(key=>{$('edge').value=key;traverse()})});
 jump();const startSpawn=chooseDrySpawn(activeSupport);radial.copy(vec(startSpawn.d));forward.copy(vec(tangentAt(Math.abs(startSpawn.d[1])<.9?[0,1,0]:[1,0,0],startSpawn.d)));project();resetBody();replan(startSpawn.d);prevFace=faceUV(startSpawn.d).face;resetMonitor();
 sessions=createSessionStore(sessionSnapshot());appMode='game';refreshModeUI();window.AFTERFALL_ENGINE=Object.freeze({revision:GAME_REV,getWorldInfo:worldInfo,getGeographyModel:()=>geography.describe(),getMountainModel:()=>mountains.describe(),sampleMountain:d=>mountains.sample(unit(d)),sampleGeography:d=>geography.sample(unit(d)),getMode:()=>appMode,setMode:switchAppMode,getPlayerState:()=>body?cloneSession(bodySnapshot(body)):null,getFaceCoordinates:()=>faceMeters(radial.toArray()),faceMetersToDirection:directionFromMeters,getTerrainHeight:d=>height(unit(d)),getRenderedElevation:d=>{const r=visibleRadius(unit(d));return r===null?null:r-R},getSessionSnapshot:()=>cloneSession(sessionSnapshot())});$('status').textContent='Klar. Utviklermodus åpner alle tidligere tester.';$('loading').hidden=true;let last=performance.now();
 renderer.setAnimationLoop(now=>{const raw=Math.max(0,now-last),dt=raw>1000?0:Math.min(.05,raw/1000);last=now;frameMs=frameMs?frameMs*.95+raw*.05:raw;fps=frameMs>0?1000/frameMs:0;
@@ -1244,6 +1362,6 @@ if(raw>1000){physAcc=0;resetMonitor();if(physRun)physicalRunFrame(raw);return}
 if(stress)advanceStress(dt,raw);
 else if(route){const old=radial.clone();route.t=Math.min(1,route.t+dt/2.8);const next=route.from.clone().lerp(route.to,route.t).normalize();if(!commitDirection(next.toArray()))route.t=Math.max(0,route.t-dt/2.8);travel+=old.angleTo(radial)*R;if(route.t===1){route=null;if(physicsMode)resetBody();resetMonitor();$('status').textContent='Kant krysset: '+faceUV(radial.toArray()).face}}
 else if(!globe){if(keys.has('arrowleft'))yaw(dt*1.6);if(keys.has('arrowright'))yaw(-dt*1.6);if(keys.has('arrowup'))pitch=clamp(pitch+dt,-1.5,1.5);if(keys.has('arrowdown'))pitch=clamp(pitch-dt,-1.5,1.5);const right=forward.clone().cross(radial).normalize(),dir=new THREE.Vector3();if(keys.has('w'))dir.add(forward);if(keys.has('s'))dir.sub(forward);if(keys.has('d'))dir.add(right);if(keys.has('a'))dir.sub(right);if(physicsMode&&!globe)physicsFrame(dt,dir,keys.has('shift'));else if(dir.lengthSq()>0){move(dir.normalize(),dt*(globe?220:keys.has('shift')?90*R/1024:7*R/1024));if(physicsMode)resetBody()}}
-if(now-lastPlan>180){lastPlan=now;replan(radial.toArray())}processQueue(radial.toArray());cameraUpdate();recordCamera();updateDebug();renderer.render(scene,camera);if(physRun)physicalRunFrame(raw);metrics.peakGeometries=Math.max(metrics.peakGeometries,renderer.info.memory.geometries);if(stress){checkLiveStress();stressHUD();if(stress.finishPending)finishStress('completed')}});
+if(now-lastPlan>180){lastPlan=now;replan(radial.toArray())}processQueue(radial.toArray());cameraUpdate();recordCamera();updateDebug();renderWorld();if(physRun)physicalRunFrame(raw);metrics.peakGeometries=Math.max(metrics.peakGeometries,renderer.info.memory.geometries);if(stress){checkLiveStress();stressHUD();if(stress.finishPending)finishStress('completed')}});
 }catch(e){$('loading').hidden=true;$('error').textContent=String(e);console.error(e)}
 </script></body></html>
