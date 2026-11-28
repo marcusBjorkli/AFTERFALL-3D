@@ -1,0 +1,30 @@
+name: AFTERFALL Planet Scale Tests
+on:
+  push:
+    branches: [feature/planetary-scale-a391341]
+    paths:
+      - 'cube-sphere/planet-scale.mjs'
+      - 'cube-sphere/tests/**'
+      - 'cube-sphere/index.html'
+      - '.github/workflows/planet-scale-tests.yml'
+  pull_request:
+    branches: [cube-sphere-integration]
+    paths:
+      - 'cube-sphere/planet-scale.mjs'
+      - 'cube-sphere/tests/**'
+      - 'cube-sphere/index.html'
+      - '.github/workflows/planet-scale-tests.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  planet-profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate planetary scale profiles
+        run: node --test cube-sphere/tests/planet-scale.test.mjs
