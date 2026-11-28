@@ -28,3 +28,23 @@ jobs:
         run: node --test cube-sphere/tests/planet-scale.test.mjs
       - name: Earth-sized geodesy and collision
         run: node --test cube-sphere/earth-lab/earth-model.test.mjs
+
+  browser-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: planetary-foundation
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install browser harness
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.65.1 three@0.169.0
+          npx playwright install --with-deps chromium
+      - name: Serve Earth-lab
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/afterfall-earth-http.log 2>&1 &
+          sleep 2
+      - name: WebGL browser smoke test
+        run: node cube-sphere/earth-lab/browser-smoke.cjs
