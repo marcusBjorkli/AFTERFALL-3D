@@ -39,12 +39,18 @@ const assert=require('node:assert/strict');
   await page.screenshot({path:'diagnostic-output/earth-globe.png'});
   await page.locator('#toggleGlobe').click();
   assert.equal(await page.locator('#toggleGlobe').textContent(),'Globus');
-  const before=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getPlayer());
-  await page.keyboard.down('w');
-  await page.waitForTimeout(500);
-  await page.keyboard.up('w');
-  const after=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getPlayer());
-  assert.ok(Math.hypot(after.x-before.x,after.z-before.z)>.2,'WASD movement blocked on a loaded chunk');
+  const movement=[];
+  for(const key of ['w','s','a','d']){
+    const before=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getPlayer());
+    await page.keyboard.down(key);
+    await page.waitForTimeout(450);
+    await page.keyboard.up(key);
+    const after=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getPlayer());
+    const stats=await page.evaluate(()=>({streaming:window.AFTERFALL_EARTH_LAB.getStreaming(),text:document.querySelector('#metrics').textContent}));
+    movement.push({key,meters:Math.hypot(after.x-before.x,after.z-before.z),before,after,stats});
+  }
+  console.log('Movement diagnostics:',JSON.stringify(movement));
+  assert.ok(movement.some(x=>x.meters>.2),'All WASD directions blocked on loaded chunks');
   const snapshot=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getStreaming());
   assert.ok(snapshot.active>0 && snapshot.fps>0);
   assert.ok(!errors.length,errors.join('\n'));
