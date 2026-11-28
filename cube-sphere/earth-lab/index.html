@@ -41,6 +41,7 @@ let frame,spawn,player,globe=false,globeZoom=9,globeRot=0;
 let keys=new Set(),lookDrag=null,stickDrag=null,axes={x:0,z:0},runTouch=false,wire=false;
 const active=new Map();let queue=[],wanted=new Set(),fps=0,lastFrame=performance.now(),lastReplan=0,lastHUD=0;
 let built=0,disposed=0,maxBuildMs=0,pendingCollision=0,bootReady=false,diagnostic=null;
+const moveDebug={keydown:0,updates:0,blockedSlope:0,blockedUnloaded:0,lastIncline:null,lastInput:null};
 let hydro=null,hydroOverlay=null,hydroShown=false;
 const terrainMat=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:1,metalness:0});
 const fogColor=new THREE.Color(background);
@@ -147,12 +148,14 @@ function rebase(){
 }
 function updatePlayer(dt){
   if(globe)return;
+  moveDebug.updates++;
   let mx=0,mz=0;
   if(keys.has('a'))mx-=1;if(keys.has('d'))mx+=1;
   if(keys.has('w'))mz+=1;if(keys.has('s'))mz-=1;
   mx+=axes.x;mz+=axes.z;
   const len=Math.hypot(mx,mz);
   if(len>.001){
+    moveDebug.lastInput={mx,mz,dt};
     mx/=Math.max(1,len);mz/=Math.max(1,len);
     const speed=keys.has('shift')||runTouch?5:2.8;
     const sx=(mx*Math.cos(player.yaw)+mz*Math.sin(player.y))*speed*dt;
@@ -161,8 +164,9 @@ function updatePlayer(dt){
     const here=findGround(player.x,player.z);
     if(ground&&here){
       const incline=(ground.y-here.y)/Math.max(1e-3,Math.hypot(sx,sz));
-      if(incline<1.0){player.x=nextX;player.z=nextZ}
-    }else pendingCollision++;
+      moveDebug.lastIncline=incline;
+      if(incline<1.0){player.x=nextX;player.z=nextZ}else moveDebug.blockedSlope++;
+    }else {pendingCollision++;moveDebug.blockedUnloaded++}
   }
   if(player.verticalOffset>0||player.verticalSpeed>0){
     player.verticalSpeed-=9.81*dt;
@@ -246,7 +250,7 @@ function initInput(){
     if(e.target.matches('input,textarea,select'))return;
     if(e.code==='Space'){if(!e.repeat)jump();e.preventDefault();return}
     if(e.key.toLowerCase()==='v'&&!e.repeat){setGlobe(!globe);return}
-    keys.add(e.key.toLowerCase());
+    keys.add(e.key.toLowerCase());moveDebug.keydown++;
   });
   document.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
   window.addEventListener('blur',()=>keys.clear());
@@ -335,6 +339,7 @@ try{
   });
   window.AFTERFALL_EARTH_LAB=Object.freeze({
     getHydrologySummary:()=>hydro?drainageSummary(hydro.drainage):null,
+    getMoveDiagnostics:()=>({...moveDebug,keys:Array.from(keys),globe,bootReady}),
     revision:EARTH_LAB_REV,profile,survey,runAudit:()=>({profile:profile(),survey:survey(2048),activeTiles:active.size,collisionReady:!!findGround(player.x,player.z)}),
     getPlayer:()=>({direction:directionFromTangent(frame,player.x,player.z),x:player.x,z:player.z}),getStreaming:()=>({active:active.size,pending:queue.length,built,disposed,maxBuildMs,fps})
   });
