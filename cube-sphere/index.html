@@ -1,0 +1,178 @@
+<!doctype html><html lang="nb"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AFTERFALL · E.4A.3.2.2A.1</title><style>
+*{box-sizing:border-box}html,body{margin:0;overflow:hidden;background:#15221d;color:#edf5eb;font:14px system-ui,sans-serif}canvas{display:block}#panel{position:absolute;top:12px;left:12px;max-width:min(420px,calc(100vw - 24px));padding:14px;background:#13201ee8;border:1px solid #71907a;border-radius:6px}h1{margin:0 0 6px;font-size:19px}small{color:#bbcbbd}p{margin:8px 0;line-height:1.5}button,select{font:inherit;color:#eef5ec;background:#304b3c;border:1px solid #71907a;border-radius:4px;padding:7px;margin:3px 2px 3px 0}#hud{white-space:pre-line;font-variant-numeric:tabular-nums}#error{color:#ffb8ab}#reticle{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none}#loading{position:absolute;inset:0;display:grid;place-content:center;background:#15231d;z-index:4}#loading[hidden]{display:none}</style></head><body>
+<div id="loading">Genererer sfærisk testterreng …</div><div id="panel"><h1>AFTERFALL · E.4A.3.2.2A.1</h1><small>Spherical Terrain Generation · isolert testverden</small><p id="hud"></p><p>WASD: gå · Shift: rask ferdsel · piltaster: se · klikk på terreng: musestyring · Esc: frigi mus · V: globus</p><button id="globe">Globus / spiller</button><button id="audit">Kjør terrengtest</button><button id="export">Eksporter JSON</button><div><select id="edge"></select><button id="jump">Gå til kant</button><button id="traverse">Kryss kant</button></div><small>Testskala, ikke endelig planet. Enkel havforhåndsvisning. Bygging og lagring er ikke aktivert i testverdenen.</small><p id="status"></p><p id="error"></p></div><div id="reticle">+</div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js';
+/* E.4A.3.2.2A — topology adapter; independent of Three.js and saves.
+   Nodes on cube edges/corners have ONE canonical ID shared by all faces.
+   Flat topology preserves raster IDs and neighbor visitation order. */
+const TOPOLOGY_DIRS=Object.freeze([[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[-1,1],[1,-1],[1,1]].map(Object.freeze));
+function createFlatWorldTopology(n,step){
+ if(!Number.isInteger(n)||n<2||!Number.isFinite(step)||step<=0)throw new RangeError('Invalid flat topology');
+ const nodeCount=n*n,check=id=>{if(!Number.isInteger(id)||id<0||id>=nodeCount)throw new RangeError('Invalid node ID')};
+ const id=(i,j)=>{if(!Number.isInteger(i)||!Number.isInteger(j)||i<0||j<0||i>=n||j>=n)throw new RangeError('Invalid grid coordinate');return j*n+i};
+ const grid=node=>{check(node);return {i:node%n,j:Math.floor(node/n)}};
+ const coordinate=node=>{const {i,j}=grid(node);return {face:'flat',u:i*step,v:j*step}};
+ const position=(node,elevation=0)=>{const p=coordinate(node);return [p.u,elevation,p.v]};
+ return Object.freeze({kind:'flat',nodeCount,n,step,id,grid,coordinate,position,
+  normal:node=>{check(node);return [0,1,0]},
+  elevation:world=>world[1],
+  isBoundary:node=>{const {i,j}=grid(node);return i===0||j===0||i===n-1||j===n-1},
+  neighbors:node=>{const {i,j}=grid(node),out=[];for(const [di,dj] of TOPOLOGY_DIRS){const x=i+di,z=j+dj;if(x>=0&&z>=0&&x<n&&z<n)out.push(z*n+x)}return out},
+  distance:(a,b)=>{const p=coordinate(a),q=coordinate(b);return Math.hypot(p.u-q.u,p.v-q.v)}
+ });
+}
+const CUBE_FACES=Object.freeze(['+X','-X','+Y','-Y','+Z','-Z']);
+function createCubeSphereTopology(divisions,radius){
+ // Eager reference grid for development; large production grids will need
+ // compact indexing / tiled storage. Radius is explicit, never a game default.
+ if(!Number.isInteger(divisions)||divisions<1||divisions>256||!Number.isFinite(radius)||radius<=0)throw new RangeError('Invalid reference cube-sphere grid or radius');
+ const n=divisions,side=n+1,lookup=new Map(),nodes=[],faceNodes=new Map();
+ const cube=(face,i,j)=>{
+  const a=2*i-n,b=2*j-n;
+  switch(face){
+   case '+X':return [n,b,-a];case '-X':return [-n,b,a];
+   case '+Y':return [a,n,-b];case '-Y':return [a,-n,b];
+   case '+Z':return [a,b,n];case '-Z':return [-a,b,-n];
+   default:throw new RangeError('Unknown cube face');
+  }
+ };
+ for(const face of CUBE_FACES){
+  const ids=new Int32Array(side*side);faceNodes.set(face,ids);
+  for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
+   const q=cube(face,i,j),key=q.join(',');
+   let id=lookup.get(key);
+   if(id===undefined){id=nodes.length;lookup.set(key,id);nodes.push({q,aliases:[]})}
+   nodes[id].aliases.push({face,i,j});ids[j*side+i]=id;
+  }
+ }
+ const nodeCount=nodes.length;
+ const node=id=>{if(!Number.isInteger(id)||id<0||id>=nodeCount)throw new RangeError('Invalid node ID');return nodes[id]};
+ const id=(face,i,j)=>{
+  const ids=faceNodes.get(face);
+  if(!ids||!Number.isInteger(i)||!Number.isInteger(j)||i<0||j<0||i>n||j>n)throw new RangeError('Invalid face coordinate');
+  return ids[j*side+i]
+ };
+ const normal=id=>{const q=node(id).q,l=Math.hypot(...q);return q.map(v=>v/l)};
+ const position=(id,elevation=0)=>normal(id).map(v=>v*(radius+elevation));
+ const coordinate=id=>{const a=node(id).aliases[0];return {face:a.face,u:2*a.i/n-1,v:2*a.j/n-1}};
+ return Object.freeze({kind:'cube-sphere',nodeCount,divisions:n,radius,id,coordinate,normal,position,
+  aliases:id=>node(id).aliases.map(a=>({...a})),
+  elevation:world=>Math.hypot(...world)-radius,
+  isBoundary:id=>{node(id);return false},
+  neighbors:nodeId=>{const out=new Set();for(const {face,i,j} of node(nodeId).aliases)for(const [di,dj] of TOPOLOGY_DIRS){const x=i+di,z=j+dj;if(x>=0&&z>=0&&x<=n&&z<=n)out.add(id(face,x,z))}out.delete(nodeId);return [...out]},
+  distance:(a,b)=>{const p=normal(a),q=normal(b);const cross=[p[1]*q[2]-p[2]*q[1],p[2]*q[0]-p[0]*q[2],p[0]*q[1]-p[1]*q[0]],dot=p.reduce((s,v,i)=>s+v*q[i],0);return radius*Math.atan2(Math.hypot(...cross),dot)}
+ });
+}
+function worldTopologySelfTest(divisions=8,radius=1000){
+ // Illustrative test radius, not a design choice for AFTERFALL.
+ const t=createCubeSphereTopology(divisions,radius),n=t.nodeCount,adj=Array.from({length:n},(_,id)=>new Set(t.neighbors(id)));
+ let seamNodes=0,cornerNodes=0,faceInteriorNodes=0,boundaryNodes=0,asymmetricLinks=0,selfLinks=0,invalidLinks=0,maxRadialError=0,maxNormalError=0,maxDistanceAsymmetry=0,zeroDistanceLinks=0,aliasErrors=0;
+ const edgePairs=new Set(),cornerFaces=new Set();
+ for(let id=0;id<n;id++){
+  const aliases=t.aliases(id),pos=t.position(id,37),normal=t.normal(id);
+  if(t.isBoundary(id))boundaryNodes++;
+  maxRadialError=Math.max(maxRadialError,Math.abs(t.elevation(pos)-37));maxNormalError=Math.max(maxNormalError,Math.abs(Math.hypot(...normal)-1));
+  if(aliases.length===1)faceInteriorNodes++;
+  if(aliases.length===2){seamNodes++;edgePairs.add(aliases.map(a=>a.face).sort().join('/'))}
+  if(aliases.length===3){cornerNodes++;cornerFaces.add(aliases.map(a=>a.face).sort().join('/'))}
+  for(const a of aliases)if(t.id(a.face,a.i,a.j)!==id)aliasErrors++;
+  for(const other of adj[id]){
+   if(other===id)selfLinks++;
+   if(!adj[other]){invalidLinks++;continue}
+   if(!adj[other].has(id))asymmetricLinks++;
+   const d=t.distance(id,other);if(!(d>0))zeroDistanceLinks++;
+   maxDistanceAsymmetry=Math.max(maxDistanceAsymmetry,Math.abs(d-t.distance(other,id)));
+  }
+ }
+ const visited=new Set([0]),queue=[0];for(let i=0;i<queue.length;i++)for(const id of adj[queue[i]])if(!visited.has(id)){visited.add(id);queue.push(id)}
+ const expected=6*divisions*divisions+2,expectedEdges=12*Math.max(0,divisions-1);
+ const ok=n===expected&&seamNodes===expectedEdges&&cornerNodes===8&&faceInteriorNodes===6*(divisions-1)**2&&boundaryNodes===0&&visited.size===n&&asymmetricLinks===0&&selfLinks===0&&invalidLinks===0&&aliasErrors===0&&zeroDistanceLinks===0&&maxRadialError<Math.max(1e-8,radius*1e-12)&&maxNormalError<1e-12&&maxDistanceAsymmetry<Math.max(1e-8,radius*1e-12)&&(divisions===1||edgePairs.size===12)&&cornerFaces.size===8;
+ return {revision:'E.4A.3.2.2A',ok,divisions,testRadius:radius,nodes:n,expected,faceInteriorNodes,seamNodes,cornerNodes,edgePairs:edgePairs.size,cornerGroups:cornerFaces.size,boundaryNodes,reachableNodes:visited.size,asymmetricLinks,selfLinks,invalidLinks,aliasErrors,zeroDistanceLinks,maxRadialError,maxNormalError,maxDistanceAsymmetry};
+}
+
+
+
+const SEED=206414,N=64,PATCH=16,R=1024,topo=createCubeSphereTopology(N,R);
+const add=(a,b)=>a.map((x,i)=>x+b[i]),sub=(a,b)=>a.map((x,i)=>x-b[i]),mul=(a,k)=>a.map(x=>x*k),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],unit=a=>mul(a,1/Math.hypot(...a)),clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+function hash(x,y,z){let h=SEED^Math.imul(x,374761393)^Math.imul(y,668265263)^Math.imul(z,1446648777);h=Math.imul(h^(h>>>13),1274126177);return ((h^(h>>>16))>>>0)/4294967295*2-1}
+function noise(x,y,z){
+ const i=Math.floor(x),j=Math.floor(y),k=Math.floor(z),s=t=>t*t*(3-2*t),u=s(x-i),v=s(y-j),w=s(z-k),lerp=(a,b,t)=>a+(b-a)*t,n=(a,b)=>lerp(hash(i,j+a,k+b),hash(i+1,j+a,k+b),u);
+ return lerp(lerp(n(0,0),n(1,0),v),lerp(n(0,1),n(1,1),v),w)
+}
+function height(d){const n=(k,o)=>noise(d[0]*k+o,d[1]*k+o*.71,d[2]*k-o*.37),c=n(2.8,7)*66+n(6.5,13)*27;return c+Math.max(0,c/75)*Math.pow(1-Math.abs(n(11,23)),3)*65+n(23,41)*9+n(49,59)*3-6}
+const heights=new Float64Array(topo.nodeCount),points=new Float32Array(topo.nodeCount*3);
+for(let i=0;i<topo.nodeCount;i++){heights[i]=height(topo.normal(i));points.set(topo.position(i,heights[i]),i*3)}
+const point=id=>Array.from(points.subarray(id*3,id*3+3));
+function faceUV(d,force){
+ const [x,y,z]=d,ax=Math.abs(x),ay=Math.abs(y),az=Math.abs(z);
+ const face=force||(ax>=ay&&ax>=az?(x>=0?'+X':'-X'):ay>=az?(y>=0?'+Y':'-Y'):(z>=0?'+Z':'-Z'));
+ switch(face){case '+X':return{face,u:-z/x,v:y/x};case '-X':return{face,u:z/-x,v:y/-x};case '+Y':return{face,u:x/y,v:-z/y};case '-Y':return{face,u:x/-y,v:z/-y};case '+Z':return{face,u:x/z,v:y/z};case '-Z':return{face,u:x/z,v:y/-z};default:throw Error('Unknown face')}
+}
+function surface(d,force){
+ const {face,u,v}=faceUV(d,force),x=clamp((u+1)*N/2,0,N),z=clamp((v+1)*N/2,0,N),i=Math.min(N-1,Math.floor(x)),j=Math.min(N-1,Math.floor(z));
+ const a=point(topo.id(face,i,j)),b=point(topo.id(face,i+1,j)),c=point(topo.id(face,i+1,j+1)),e=point(topo.id(face,i,j+1)),n=cross(sub(x-i>=z-j?b:c,a),sub(x-i>=z-j?c:e,a));
+ return dot(n,a)/dot(n,d);
+}
+function makePatches(){
+ const out=[];
+ for(const face of CUBE_FACES)for(let j0=0;j0<N;j0+=PATCH)for(let i0=0;i0<N;i0+=PATCH){
+ const ids=[],vertices=[],indices=[],water=[];
+ for(let j=0;j<=PATCH;j++)for(let i=0;i<=PATCH;i++){const id=topo.id(face,i0+i,j0+j);ids.push(id);vertices.push(...point(id))}
+ function triangle(a,b,c){
+ indices.push(a,b,c);const t=[ids[a],ids[b],ids[c]],wet=[];
+ for(let k=0;k<3;k++){const u=t[k],v=t[(k+1)%3],ha=heights[u],hb=heights[v];if(ha<=0)wet.push(topo.position(u));if(ha*hb<0)wet.push(add(point(u),mul(sub(point(v),point(u)),ha/(ha-hb))))}
+ for(let k=1;k<wet.length-1;k++)water.push(...wet[0],...wet[k],...wet[k+1])
+ }
+ for(let j=0;j<PATCH;j++)for(let i=0;i<PATCH;i++){const a=j*(PATCH+1)+i,b=a+1,d=a+PATCH+1,c=d+1;triangle(a,b,c);triangle(a,c,d)}
+ out.push({face,i0,j0,ids,vertices,indices,water});
+ }return out
+}
+function edgeGroups(){const groups=new Map();for(let i=0;i<topo.nodeCount;i++){const a=topo.aliases(i);if(a.length!==2)continue;const key=a.map(x=>x.face).sort().join('/');if(!groups.has(key))groups.set(key,[]);groups.get(key).push(i)}return groups}
+const axis=f=>{const v=[0,0,0];v['XYZ'.indexOf(f[1])]=f[0]==='+'?1:-1;return v};
+function edgeRoute(key,dry=false){const [a,b]=key.split('/'),ids=edgeGroups().get(key);let id=ids[Math.floor(ids.length/2)];if(dry)for(const n of ids)if(heights[n]>heights[id])id=n;const d=topo.normal(id);return {a,b,start:unit(add(d,mul(axis(a),.045))),end:unit(add(d,mul(axis(b),.045)))}}
+function terrainAudit(patches=makePatches()){
+ const nodes=new Map(),edges=new Map();let mismatchedVertices=0,badWinding=0,triangles=0,previewWaterTriangles=0;
+ for(const p of patches){for(let i=0;i<p.ids.length;i++){const id=p.ids[i],q=p.vertices.slice(i*3,i*3+3),old=nodes.get(id);if(old&&old.some((x,j)=>x!==q[j]))mismatchedVertices++;nodes.set(id,q)}
+ for(let i=0;i<p.indices.length;i+=3){const t=p.indices.slice(i,i+3).map(j=>p.ids[j]),[a,b,c]=t.map(point);if(dot(cross(sub(b,a),sub(c,a)),a)<=0)badWinding++;
+ for(let j=0;j<3;j++){const x=t[j],y=t[(j+1)%3],key=x<y?x+','+y:y+','+x;edges.set(key,(edges.get(key)||0)+1)}triangles++}previewWaterTriangles+=p.water.length/9}
+ let openEdges=0,nonManifoldEdges=0,maxSeamRadiusError=0,maxCornerRadiusError=0,seamSamples=0,cornerSamples=0;
+ for(const [key,count] of edges){if(count===1)openEdges++;else if(count!==2)nonManifoldEdges++;const [a,b]=key.split(',').map(Number),af=topo.aliases(a).map(x=>x.face),bf=topo.aliases(b).map(x=>x.face),common=af.filter(f=>bf.includes(f));if(common.length===2){const d=unit(add(point(a),point(b)));maxSeamRadiusError=Math.max(maxSeamRadiusError,Math.abs(surface(d,common[0])-surface(d,common[1])));seamSamples++}}
+ for(let id=0;id<topo.nodeCount;id++){const a=topo.aliases(id);if(a.length<2)continue;const rs=a.map(v=>surface(topo.normal(id),v.face)),err=Math.max(...rs)-Math.min(...rs);if(a.length===2){seamSamples++;maxSeamRadiusError=Math.max(maxSeamRadiusError,err)}else{cornerSamples++;maxCornerRadiusError=Math.max(maxCornerRadiusError,err)}}
+ const crossings=[];
+ for(const key of edgeGroups().keys()){const e=edgeRoute(key),before=faceUV(e.start).face,after=faceUV(e.end).face;let valid=before===e.a&&after===e.b,maxRadialStep=0,prev=null;
+ for(let k=0;k<=128;k++){const d=unit(add(mul(e.start,1-k/128),mul(e.end,k/128))),r=surface(d);if(!Number.isFinite(r)||r<=0)valid=false;if(prev!==null)maxRadialStep=Math.max(maxRadialStep,Math.abs(r-prev));prev=r}crossings.push({edge:key,before,after,valid,maxRadialStep})}
+ const tolerance=.0001,ok=nodes.size===topo.nodeCount&&mismatchedVertices===0&&badWinding===0&&openEdges===0&&nonManifoldEdges===0&&maxSeamRadiusError<tolerance&&maxCornerRadiusError<tolerance&&crossings.length===12&&crossings.every(c=>c.valid);
+ return {revision:'E.4A.3.2.2A.1',ok,seed:SEED,testRadius:R,divisions:N,patches:patches.length,nodes:nodes.size,triangles,previewWaterTriangles,mismatchedVertices,badWinding,openEdges,nonManifoldEdges,seamSamples,cornerSamples,maxSeamRadiusError,maxCornerRadiusError,tolerance,crossings}
+}
+
+const $=id=>document.getElementById(id);
+try{
+const patches=makePatches(),renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));renderer.setSize(innerWidth,innerHeight);document.body.prepend(renderer.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x9db9ce);const camera=new THREE.PerspectiveCamera(73,innerWidth/innerHeight,.3,R*8);
+scene.add(new THREE.HemisphereLight(0xddeeff,0x434034,2));const sun=new THREE.DirectionalLight(0xffefd4,2.5);sun.position.set(2,5,3).multiplyScalar(R);scene.add(sun);
+const landMat=new THREE.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:1}),seaMat=new THREE.MeshStandardMaterial({color:0x317a9e,flatShading:true,roughness:.65,side:THREE.DoubleSide});
+for(const p of patches){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p.vertices,3));g.setIndex(p.indices);const colors=[];for(const id of p.ids){const h=heights[id],c=new THREE.Color(h<0?0xa99d77:h<5?0xc1b78c:h<55?0x6f9251:h<95?0x777e72:0xb6b9b3);colors.push(c.r,c.g,c.b)}g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.computeVertexNormals();scene.add(new THREE.Mesh(g,landMat));if(p.water.length){const w=new THREE.BufferGeometry();w.setAttribute('position',new THREE.Float32BufferAttribute(p.water,3));w.computeVertexNormals();scene.add(new THREE.Mesh(w,seaMat))}}
+for(const key of edgeGroups().keys())$('edge').add(new Option(key,key));
+let radial=new THREE.Vector3(0,0,1),forward=new THREE.Vector3(1,0,0),pitch=-.12,globe=false,travel=0,prevFace=null,crossings=0,route=null,report=null;const vec=a=>new THREE.Vector3(...a),keys=new Set(),rot=new THREE.Quaternion();
+function project(){forward.addScaledVector(radial,-forward.dot(radial));if(forward.lengthSq()<1e-10){forward.set(0,1,0).addScaledVector(radial,-radial.y);if(forward.lengthSq()<1e-10)forward.set(1,0,0)}forward.normalize()}
+function jump(){const e=edgeRoute($('edge').value,true);route=null;globe=false;radial.copy(vec(e.start));forward.copy(vec(e.end));project();pitch=-.12;prevFace=faceUV(e.start).face}
+function traverse(){jump();const e=edgeRoute($('edge').value,true);route={from:vec(e.start),to:vec(e.end),t:0};$('status').textContent='Automatisk kryssing: '+e.a+' → '+e.b}
+function yaw(a){forward.applyAxisAngle(radial,a);project()}
+function move(dir,m){const old=radial.clone(),a=m/R;radial.multiplyScalar(Math.cos(a)).addScaledVector(dir,Math.sin(a)).normalize();rot.setFromUnitVectors(old,radial);forward.applyQuaternion(rot);project();travel+=m}
+function cameraUpdate(){const r=surface(radial.toArray());if(globe){camera.position.copy(radial).multiplyScalar(R*2.9);camera.up.copy(forward);camera.lookAt(0,0,0)}else{camera.position.copy(radial).multiplyScalar(Math.max(r,R)+1.72);camera.up.copy(radial);camera.lookAt(camera.position.clone().addScaledVector(forward,Math.cos(pitch)).addScaledVector(radial,Math.sin(pitch)))}const face=faceUV(radial.toArray()).face;if(prevFace&&face!==prevFace)crossings++;prevFace=face;$('hud').textContent='Kubeflate: '+face+' | Terrengkote: '+(r-R).toFixed(2)+' m\nTestplanet: R='+R+' m | Kantkryssinger: '+crossings+'\nTilbakelagt (nominell): '+travel.toFixed(1)+' m';$('reticle').style.display=globe?'none':'block'}
+function test(){report=terrainAudit(patches);$('status').textContent=(report.ok?'BESTÅTT':'FEIL')+' · '+report.triangles+' trekanter · '+report.openEdges+' åpne kanter · '+report.crossings.filter(c=>c.valid).length+'/12 kantpasseringer';console.log(report);return report}
+function download(){if(!report)test();const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='afterfall-E4A322A1-cube-terrain.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+$('globe').onclick=()=>{globe=!globe;route=null;$('globe').blur()};$('jump').onclick=()=>{jump();$('jump').blur()};$('traverse').onclick=()=>{traverse();$('traverse').blur()};$('audit').onclick=()=>{test();$('audit').blur()};$('export').onclick=download;
+window.addEventListener('keydown',e=>{if(e.target.matches('select,input'))return;const k=e.key.toLowerCase();if(k==='v'&&!e.repeat)globe=!globe;if(['w','a','s','d','shift','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){keys.add(k);e.preventDefault()}});
+window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));window.addEventListener('blur',()=>keys.clear());renderer.domElement.addEventListener('click',()=>{document.activeElement?.blur();try{const p=renderer.domElement.requestPointerLock();p?.catch?.(()=>{})}catch{}});
+document.addEventListener('mousemove',e=>{if(document.pointerLockElement===renderer.domElement){yaw(-e.movementX*.002);pitch=clamp(pitch-e.movementY*.002,-1.5,1.5)}});
+window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+window.AFTERFALL_CUBE_DIAGNOSTICS=Object.freeze({runTerrainTest:test,getPlayer:()=>({face:faceUV(radial.toArray()).face,direction:radial.toArray(),crossings,elevation:surface(radial.toArray())-R}),jumpToEdge:key=>{$('edge').value=key;jump()},crossEdge:key=>{$('edge').value=key;traverse()}});
+jump();test();$('loading').hidden=true;let last=performance.now();
+renderer.setAnimationLoop(now=>{const dt=Math.min(.05,Math.max(0,(now-last)/1000));last=now;
+if(route){const old=radial.clone();route.t=Math.min(1,route.t+dt/2.8);radial.copy(route.from).lerp(route.to,route.t).normalize();travel+=old.angleTo(radial)*R;const tangent=route.to.clone().addScaledVector(radial,-radial.dot(route.to));if(tangent.lengthSq()>1e-9)forward.copy(tangent);project();if(route.t===1){route=null;$('status').textContent='Kant krysset: '+faceUV(radial.toArray()).face}}
+else{if(keys.has('arrowleft'))yaw(dt*1.6);if(keys.has('arrowright'))yaw(-dt*1.6);if(keys.has('arrowup'))pitch=clamp(pitch+dt,-1.5,1.5);if(keys.has('arrowdown'))pitch=clamp(pitch-dt,-1.5,1.5);const right=forward.clone().cross(radial).normalize(),dir=new THREE.Vector3();if(keys.has('w'))dir.add(forward);if(keys.has('s'))dir.sub(forward);if(keys.has('d'))dir.add(right);if(keys.has('a'))dir.sub(right);if(dir.lengthSq()>0)move(dir.normalize(),dt*(globe?220:keys.has('shift')?90:7))}
+cameraUpdate();renderer.render(scene,camera)});
+}catch(e){$('loading').hidden=true;$('error').textContent=String(e);console.error(e)}
+</script></body></html>
