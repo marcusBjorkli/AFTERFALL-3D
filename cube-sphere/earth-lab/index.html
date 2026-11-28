@@ -162,6 +162,7 @@ function updatePlayer(dt){
     const sz=(-mx*Math.sin(player.yaw)+mz*Math.cos(player.yaw))*speed*dt;
     const nextX=player.x+sx,nextZ=player.z+sz,ground=findGround(nextX,nextZ);
     const here=findGround(player.x,player.z);
+    moveDebug.lastAttempt={x:player.x,z:player.z,nextX,nextZ,here,ground,active:active.size,dt};
     if(ground&&here){
       const incline=(ground.y-here.y)/Math.max(1e-3,Math.hypot(sx,sz));
       moveDebug.lastIncline=incline;
