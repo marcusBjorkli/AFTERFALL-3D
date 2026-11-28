@@ -4,7 +4,7 @@ import {
   EARTH_LAB_REV,EARTH_SEED,R,CHUNK_METERS,EDIT_TARGET_METERS,faceDirection,faceCoords,
   directionAt,greatCircleMeters,createTangentFrame,directionFromTangent,
   worldToTangent,terrainSample,terrainHeight,chooseSpawn,
-  selectTiles,tileMesh,meshGroundY,profile,survey,continentalReliefSurvey
+  selectTiles,tileMesh,meshGroundY,profile,survey,continentalReliefSurvey,localMoveDelta
 } from './earth-model.mjs';
 
 const close=(a,b,tol,label='value')=>assert.ok(Math.abs(a-b)<=tol,`${label}: ${a} vs ${b}, tol ${tol}`);
@@ -141,4 +141,24 @@ test('S10: near player grid boundary never rejects valid local 64 m ground sampl
     const variation=Math.max(...ground)-Math.min(...ground);
     assert.ok(variation<.15,'tile seam collision height mismatch: '+variation);
   }
+});
+
+test('S11: movement vectors must be finite, precise and directionally correct',()=>{
+  const speed=2.8,dt=.0167;
+  const w=localMoveDelta(0,1,0,speed,dt);
+  const s=localMoveDelta(0,-1,0,speed,dt);
+  const a=localMoveDelta(-1,0,0,speed,dt);
+  const d=localMoveDelta(1,0,0,speed,dt);
+  close(w.dx,0,1e-12);close(w.dz,speed*dt,1e-12);
+  close(s.dx,0,1e-12);close(s.dz,-speed*dt,1e-12);
+  close(a.dx,-speed*dt,1e-12);close(a.dz,0,1e-12);
+  close(d.dx,speed*dt,1e-12);close(d.dz,0,1e-12);
+  for(const yaw of [-Math.PI,-.5,0,.5,Math.PI,Math.PI*1.75]){
+    for(const strafe of [-1,0,1])for(const forward of [-1,0,1]){
+      const delta=localMoveDelta(strafe,forward,yaw,speed,dt);
+      assert.ok(Number.isFinite(delta.dx)&&Number.isFinite(delta.dz));
+      assert.ok(Math.hypot(delta.dx,delta.dz)<=speed*dt+1e-12);
+    }
+  }
+  assert.throws(()=>localMoveDelta(0,1,NaN,speed,dt));
 });
