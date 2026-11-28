@@ -467,6 +467,38 @@ function physicsAudit(){
   const face=faceUV(fixture.n).face;faces.add(face);if(face!==prev)crossings++;prev=face;
  }
  check('radial-fixture-trajectory',fixture.grounded&&fixture.maxPenetration<.01&&Number.isFinite(fixture.distance),{distance:fixture.distance,faces:[...faces],crossings});
+
+ const fixtureRoutes=[];let fixtureFailures=0;
+ function fixtureTraverse(a,z,label,expected){
+  const b=createBody(a,R+PHYS.skin,true);let arrived=false,faceSeen=new Set([faceUV(b.n).face]);
+  for(let k=0;k<20000;k++){
+   const angular=distanceOnPlanet(b.n,z)/R;
+   if(angular*R<.055){arrived=true;break}
+   const t=reject(z,b.n);if(magnitude(t)<1e-10)break;
+   if(!physicsStep(b,{direction:t,run:true},flat))break;
+   faceSeen.add(faceUV(b.n).face);
+  }
+  const ok=arrived&&b.grounded&&b.maxPenetration<.01&&expected.every(f=>faceSeen.has(f));
+  if(!ok)fixtureFailures++;fixtureRoutes.push({label,ok,faces:[...faceSeen],distance:b.distance,steps:b.steps,endpointError:distanceOnPlanet(b.n,z)});
+ }
+ for(const key of edgeGroups().keys()){
+  const e=edgeRoute(key);fixtureTraverse(e.start,e.end,key,[e.a,e.b]);fixtureTraverse(e.end,e.start,key+' reverse',[e.b,e.a]);
+ }
+ for(const [id] of cornerOwners){
+  const aliases=topo.aliases(id);if(aliases.length!==3)continue;
+  const d=topo.normal(id),a=aliases[0].face,b=aliases[1].face;
+  fixtureTraverse(unit(add(d,mul(axis(a),.01))),d,'corner '+id,[a]);
+  fixtureTraverse(d,unit(add(d,mul(axis(b),.01))),'corner exit '+id,[b]);
+ }
+ check('physical-fixture-edges-corners',fixtureFailures===0,{routes:fixtureRoutes,failures:fixtureFailures});
+ // Continuous equatorial circuit on a controlled walkable sphere.
+ const circle=createBody([1,0,0],R+PHYS.skin,true),circleFaces=new Set([faceUV(circle.n).face]);
+ for(let i=0;i<Math.ceil((2*Math.PI*R/PHYS.run+1)*PHYS.hz);i++){
+  if(!physicsStep(circle,{direction:cross([0,1,0],circle.n),run:true},flat))break;
+  circleFaces.add(faceUV(circle.n).face);
+ }
+ check('physical-fixture-circumnavigation',circle.distance>=2*Math.PI*R&&circle.grounded&&circleFaces.size===4&&circle.maxPenetration<.01,{distance:circle.distance,faces:[...circleFaces],steps:circle.steps});
+
  const cameraTest=orientationSelfTest();check('camera-math-regression',cameraTest.ok,cameraTest);
  return {revision:PHYS_REV,seed:SEED,testRadius:R,parameters:PHYS,ok:tests.every(t=>t.ok),passed:tests.filter(t=>t.ok).length,total:tests.length,tests,limitations:['Controlled slopes and steps are analytic fixtures, not arbitrary wall meshes','Generated world uses radial heightfield capsule support; no overhangs, buildings, swimming or water physics','Live physical traversal, WebGL and long duration test required']};
 }
@@ -619,7 +651,8 @@ document.addEventListener('pointerlockchange',()=>{keys.clear();pointerFirst=!!d
 
 
 let body=null,physAcc=0,physicsMode=true,jumpQueued=false,physicsReport=null,physRun=null,lastPhysRun=null,debugBody=null,debugEnabled=false,physicsMs=0;
-const rawInput={events:0,maxX:0,maxY:0,largeEvents:0,examples:[]};
+const rawInput={events:0,maxX:0,maxY:0,largeEvents:0,examples:[],pointerLocks:[],lastAt:null};
+document.addEventListener('pointerlockchange',()=>{if(rawInput.pointerLocks.length<100)rawInput.pointerLocks.push({at:performance.now(),locked:!!document.pointerLockElement})});
 function activeSupport(d){const p=patchAt(d);if(active.get(p.id)?.data.lod!==0||[...requiredNear(d)].some(id=>active.get(id)?.data.lod!==0))ensureNear(d);return supportFromMeshes(d,id=>active.get(id)?.data)}
 function resetBody(){const d=radial.toArray(),g=activeSupport(d);if(!g)throw Error('Cannot spawn physical body');body=createBody(d,g.floor+PHYS.skin,true);body.ground=g;physAcc=0;jumpQueued=false}
 function removeDebug(){if(!debugBody)return;scene.remove(debugBody);debugBody.geometry.dispose();debugBody.material.dispose();debugBody=null}
@@ -632,7 +665,7 @@ function updateDebug(){
  debugBody.visible=globe;
 }
 function resetPhysicsMode(on){if(stress||physRun)return;physicsMode=on;route=null;removeDebug();resetMonitor();if(on)resetBody();$('modePhysics').textContent=on?'Modus: fysisk spiller':'Modus: rask utviklertest'}
-function recordRaw(e){rawInput.events++;rawInput.maxX=Math.max(rawInput.maxX,Math.abs(e.movementX));rawInput.maxY=Math.max(rawInput.maxY,Math.abs(e.movementY));if(Math.abs(e.movementX*.002*DEG)>25||Math.abs(e.movementY*.002*DEG)>25){rawInput.largeEvents++;if(rawInput.examples.length<100)rawInput.examples.push({x:e.movementX,y:e.movementY,at:performance.now(),face:faceUV(radial.toArray()).face,chunkID:patchAt(radial.toArray()).id})}}
+function recordRaw(e){const now=performance.now(),intervalMs=rawInput.lastAt===null?null:now-rawInput.lastAt;rawInput.lastAt=now;rawInput.events++;rawInput.maxX=Math.max(rawInput.maxX,Math.abs(e.movementX));rawInput.maxY=Math.max(rawInput.maxY,Math.abs(e.movementY));if(Math.abs(e.movementX*.002*DEG)>25||Math.abs(e.movementY*.002*DEG)>25){rawInput.largeEvents++;if(rawInput.examples.length<100)rawInput.examples.push({x:e.movementX,y:e.movementY,at:now,intervalMs,face:faceUV(radial.toArray()).face,chunkID:patchAt(radial.toArray()).id})}}
 function syncBodyHeading(){const old=radial.clone();radial.copy(vec(body.n));rot.setFromUnitVectors(old,radial);forward.applyQuaternion(rot);project()}
 function physicsFrame(dt,dir,run){
  if(!body)resetBody();physAcc+=dt;let count=0;const begin=performance.now();
@@ -640,7 +673,7 @@ function physicsFrame(dt,dir,run){
   const before=body.distance;
   const intent=physRun?autoPhysicsIntent():{direction:dir.toArray(),run,jump:jumpQueued};
   jumpQueued=false;
-  if(!physicsStep(body,intent,activeSupport)){if(physRun)physicsFault('missing-or-invalid-physics');break}
+  if(!physicsStep(body,intent,activeSupport)){if(physRun)physicsFault('missing-or-invalid-physics');physAcc=0;break}
   syncBodyHeading();travel+=body.distance-before;physAcc-=PHYS_DT;count++;
   if(physRun)checkPhysicalStep();
  }
@@ -663,29 +696,30 @@ function checkPhysicalStep(){
  if(b.grounded)q.groundedSteps++;else q.airborneSteps++;
 }
 function beginPhysicalRun(full=false){
- if(stress||route||physRun)return false;resetPhysicsMode(true);globe=false;keys.clear();if(document.pointerLockElement)document.exitPointerLock();resetMonitor();
- physRun={full,elapsed:0,target:full?900:60,steps:0,startDistance:body.distance,startJumps:body.jumps,startLandings:body.landings,lastJump:body.steps,lastBlocked:body.blocked,turn:0,faces:new Set([faceUV(body.n).face]),chunks:new Set(),prevFace:faceUV(body.n).face,crossings:0,groundedSteps:0,airborneSteps:0,errorCount:0,errors:[],samples:[],lastSample:-1,cameraStart:manualCamera.anomalies,frames:0,frameSum:0,maxFrameMs:0,peakGPU:0,peakLive:0};
+ if(stress||route||physRun)return false;debugEnabled=false;removeDebug();resetPhysicsMode(true);globe=false;keys.clear();if(document.pointerLockElement)document.exitPointerLock();resetMonitor();
+ physRun={full,elapsed:0,target:full?900:60,steps:0,startDistance:body.distance,startJumps:body.jumps,startLandings:body.landings,lastJump:body.steps,lastBlocked:body.blocked,turn:0,faces:new Set([faceUV(body.n).face]),chunks:new Set(),prevFace:faceUV(body.n).face,crossings:0,groundedSteps:0,airborneSteps:0,errorCount:0,errors:[],samples:[],lastSample:-1,cameraStart:manualCamera.anomalies,frames:0,rayChecks:0,maxRayError:0,groundChecks:0,resourceChecks:0,frameSum:0,maxFrameMs:0,peakGPU:0,peakLive:0};
  $('status').textContent='Fysisk belastningstest startet';return true
 }
 function physicalReport(reason='running'){
  const q=physRun;if(!q)return lastPhysRun;
  const cameraErrors=manualCamera.anomalies-q.cameraStart;
- return {revision:PHYS_REV,reason,completed:reason==='completed',ok:reason==='completed'&&q.errorCount===0&&cameraErrors===0&&q.steps>0&&body.distance-q.startDistance>1&&q.groundedSteps>0&&q.airborneSteps>0,fullDurationMet:q.full&&q.elapsed>=900,elapsedSeconds:q.elapsed,physicsSteps:q.steps,groundedSteps:q.groundedSteps,airborneSteps:q.airborneSteps,distance:body.distance-q.startDistance,jumps:body.jumps-q.startJumps,landings:body.landings-q.startLandings,faces:[...q.faces],chunks:[...q.chunks],crossings:q.crossings,cameraErrors,errorCount:q.errorCount,errors:q.errors,meanFPS:q.frameSum>0?q.frames*1000/q.frameSum:null,maxFrameMs:q.maxFrameMs,peakGPU:q.peakGPU,peakLive:q.peakLive,body:bodySnapshot(body),runtime:runtimeStats(),samples:q.samples,limitations:['Actual generated terrain route is exploratory, not guaranteed world circumnavigation','Water is visual only; no swimming or fall damage yet']};
+ return {revision:PHYS_REV,reason,completed:reason==='completed',ok:reason==='completed'&&q.errorCount===0&&cameraErrors===0&&q.steps>0&&q.rayChecks>0&&q.resourceChecks>0&&body.distance-q.startDistance>1&&q.groundedSteps>0&&q.airborneSteps>0,fullDurationMet:q.full&&q.elapsed>=900,elapsedSeconds:q.elapsed,physicsSteps:q.steps,groundedSteps:q.groundedSteps,airborneSteps:q.airborneSteps,distance:body.distance-q.startDistance,jumps:body.jumps-q.startJumps,landings:body.landings-q.startLandings,faces:[...q.faces],chunks:[...q.chunks],crossings:q.crossings,cameraErrors,errorCount:q.errorCount,errors:q.errors,meanFPS:q.frameSum>0?q.frames*1000/q.frameSum:null,maxFrameMs:q.maxFrameMs,peakGPU:q.peakGPU,peakLive:q.peakLive,rayChecks:q.rayChecks,maxRayError:q.maxRayError,groundChecks:q.groundChecks,resourceChecks:q.resourceChecks,body:bodySnapshot(body),runtime:runtimeStats(),samples:q.samples,limitations:['Actual generated terrain route is exploratory, not guaranteed world circumnavigation','Water is visual only; no swimming or fall damage yet']};
 }
 function finishPhysicalRun(reason='stopped'){if(!physRun)return lastPhysRun;lastPhysRun=physicalReport(reason);physRun=null;keys.clear();$('status').textContent='Fysisk test: '+(lastPhysRun.ok?'BESTÅTT':reason);console.log(lastPhysRun);return lastPhysRun}
+const physRay=new THREE.Raycaster();
 function physicalRunFrame(raw){
  const q=physRun;if(!q)return;q.elapsed+=Math.min(raw,250)/1000;q.frames++;q.frameSum+=raw;q.maxFrameMs=Math.max(q.maxFrameMs,raw);
- if(q.elapsed-q.lastSample>=1){q.lastSample=q.elapsed;const r=runtimeStats();q.peakGPU=Math.max(q.peakGPU,r.gpuGeometries);q.peakLive=Math.max(q.peakLive,r.liveGeometries);if(q.samples.length<1000)q.samples.push({elapsed:q.elapsed,...bodySnapshot(body),fps:r.fps,gpu:r.gpuGeometries,live:r.liveGeometries,physicsMs})}
+ if(q.elapsed-q.lastSample>=1){q.lastSample=q.elapsed;const r=runtimeStats();const d=body.n,p=patchAt(d),a=active.get(p.id),expected=visibleRadius(d);q.groundChecks++;if(!a||a.data.lod!==0||!body.ground||body.r<body.ground.floor-.01)physicsFault('active-ground-invalid');if(a&&expected!==null){physRay.set(vec(d).multiplyScalar(R+500),vec(d).negate());physRay.near=0;physRay.far=1000;const hit=physRay.intersectObject(a.land,false)[0];q.rayChecks++;if(!hit)physicsFault('mesh-ray-missing');else{const delta=Math.abs(hit.point.length()-expected);q.maxRayError=Math.max(q.maxRayError,delta);if(delta>.002)physicsFault('mesh-ray-mismatch')}}q.resourceChecks++;if(r.activeChunks!==catalog.size||r.gpuGeometries>r.liveGeometries)physicsFault('resource-accounting');q.peakGPU=Math.max(q.peakGPU,r.gpuGeometries);q.peakLive=Math.max(q.peakLive,r.liveGeometries);if(q.samples.length<1000)q.samples.push({elapsed:q.elapsed,...bodySnapshot(body),fps:r.fps,gpu:r.gpuGeometries,live:r.liveGeometries,physicsMs})}
  $('physicsStatus').textContent='Fysisk test '+q.elapsed.toFixed(0)+' / '+q.target+' s · '+q.errorCount+' feil';
  if(q.elapsed>=q.target)finishPhysicalRun('completed')
 }
-function runPhysicsAudit(){if(stress||physRun)throw Error('Stop active test');physicsReport=physicsAudit();$('status').textContent='Fysikktest '+physicsReport.passed+'/'+physicsReport.total+' '+(physicsReport.ok?'BESTÅTT':'FEIL');console.log(physicsReport);return physicsReport}
+function runPhysicsAudit(){if(stress||physRun){$('status').textContent='Stopp aktiv test først';return null}physicsReport=physicsAudit();$('status').textContent='Fysikktest '+physicsReport.passed+'/'+physicsReport.total+' '+(physicsReport.ok?'BESTÅTT':'FEIL');console.log(physicsReport);return physicsReport}
 function physicsJSON(){return JSON.stringify({revision:PHYS_REV,audit:physicsReport,live:physicalReport(),body:body?bodySnapshot(body):null,rawInput},null,2)}
 async function copyPhysics(){const value=physicsJSON();try{await navigator.clipboard.writeText(value);$('status').textContent='Fysikkrapport kopiert'}catch{const t=$('reportText');t.hidden=false;t.value=value;t.focus();t.select();$('status').textContent='Trykk Ctrl+C for å kopiere'}}
 function exportPhysics(){const url=URL.createObjectURL(new Blob([physicsJSON()],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='afterfall-E4A322A3-physics.json';document.body.appendChild(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(url)},120000)}
 $('modePhysics').onclick=()=>resetPhysicsMode(!physicsMode);$('physicsAudit').onclick=runPhysicsAudit;
 $('physicsQuick').onclick=()=>beginPhysicalRun(false);$('physicsFull').onclick=()=>beginPhysicalRun(true);$('physicsStop').onclick=()=>finishPhysicalRun();
-$('physicsCopy').onclick=copyPhysics;$('physicsExport').onclick=exportPhysics;$('physicsDebug').onclick=()=>{debugEnabled=!debugEnabled;updateDebug()};
+$('physicsCopy').onclick=copyPhysics;$('physicsExport').onclick=exportPhysics;$('physicsDebug').onclick=()=>{if(stress||physRun)return;debugEnabled=!debugEnabled;updateDebug()};
 $('dropTest').onclick=()=>{if(!stress&&!physRun&&physicsMode){resetBody();body.r+=10;body.grounded=false;body.fallStart=body.r;resetMonitor()}};
 function physicalHUD(){if(!body||!physicsMode||stress||route){$('physicsHud').textContent='Utviklerbevegelse – fysikk ikke aktiv';return}const b=bodySnapshot(body);$('physicsHud').textContent='Fysikk: '+(b.grounded?'Bakke':'Luft')+' · '+b.tangentSpeed.toFixed(2)+' m/s · radial '+b.radialVelocity.toFixed(2)+' m/s\nFotkote '+b.footElevation.toFixed(2)+' m · helning '+(b.slope??0).toFixed(1)+'° · '+physicsMs.toFixed(2)+' ms\nKontakt '+b.contacts+' · hopp '+b.jumps+' · landing '+b.landings+' · blokkert '+b.blocked}
 
@@ -696,8 +730,8 @@ function yaw(a){if(stress)return;yawSinceSample+=a;inputYawMax=Math.max(inputYaw
 function commitDirection(d){const next=vec(d).normalize();if(ensureNear(next.toArray())===null){metrics.blockedMoves++;return false}const old=radial.clone();radial.copy(next);rot.setFromUnitVectors(old,radial);forward.applyQuaternion(rot);project();return true}
 function move(dir,m){const a=m/R,next=radial.clone().multiplyScalar(Math.cos(a)).addScaledVector(dir,Math.sin(a)).normalize();if(commitDirection(next.toArray()))travel+=m}
 function cameraUpdate(){const r=visibleRadius(radial.toArray())??surface(radial.toArray());if(globe){camera.position.copy(radial).multiplyScalar(R*2.9);camera.up.copy(forward);camera.lookAt(0,0,0)}else{camera.position.copy(radial).multiplyScalar(physicsMode&&!stress&&!route&&body?body.r+PHYS.eye:Math.max(r,R)+1.72);camera.up.copy(radial);const b=cameraBasis(radial.toArray(),forward.toArray(),pitch);camera.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(vec(b.right),vec(b.up),vec(b.back)))}const face=faceUV(radial.toArray()).face;if(prevFace&&face!==prevFace)crossings++;prevFace=face;$('hud').textContent='Kubeflate: '+face+' | Terrengkote: '+(r-R).toFixed(2)+' m\nTestplanet: R='+R+' m | Kantkryssinger: '+crossings+'\nTilbakelagt (nominell): '+travel.toFixed(1)+' m';$('reticle').style.display=globe?'none':'block';if(performance.now()-lastHud>250){lastHud=performance.now();physicalHUD();const a=runtimeStats();$('perf').textContent='FPS '+a.fps.toFixed(0)+' | '+a.frameMs.toFixed(1)+' ms | Chunks '+a.activeChunks+' / kø '+a.pendingChunks+'\nLOD 0/1/2/3: '+a.lod.join(' / ')+'\nTerrengtriangler: '+a.terrainTriangles+' | GPU: '+a.gpuGeometries+' | Draw calls: '+a.drawCalls+'\nGenerering snitt/maks: '+a.avgGenerationMs.toFixed(2)+' / '+a.maxGenMs.toFixed(2)+' ms | Frigjort: '+a.disposed+' | Blokkerte: '+a.blockedMoves}}
-function test(){if(stress||physRun)throw Error('Stop stress test before full geometry audit');report=streamingAudit();report.runtime=runtimeStats();$('status').textContent=(report.ok?'BESTÅTT':'FEIL')+' · '+report.lodPairs+' LOD-par · '+report.openEdges+' åpne kanter · '+report.errorCount+' avvik';console.log(report);return report}
-function reportText(){if(!report)test();return JSON.stringify({...report,buildRevision:STRESS_REV,runtime:runtimeStats()},null,2)}
+function test(){if(stress||physRun){$('status').textContent='Stopp aktiv test først';return report}report=streamingAudit();report.runtime=runtimeStats();$('status').textContent=(report.ok?'BESTÅTT':'FEIL')+' · '+report.lodPairs+' LOD-par · '+report.openEdges+' åpne kanter · '+report.errorCount+' avvik';console.log(report);return report}
+function reportText(){if(!report&&!stress&&!physRun)test();return JSON.stringify({...report,buildRevision:STRESS_REV,runtime:runtimeStats()},null,2)}
 function download(){const url=URL.createObjectURL(new Blob([reportText()],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='afterfall-E4A322A2-streaming.json';document.body.appendChild(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(url)},120000)}
 async function copyReport(){const value=reportText();try{await navigator.clipboard.writeText(value);$('status').textContent='JSON kopiert'}catch{const t=$('reportText');t.hidden=false;t.value=value;t.focus();t.select();$('status').textContent='Trykk Ctrl+C for å kopiere rapporten'}}
 $('copy').onclick=copyReport;
