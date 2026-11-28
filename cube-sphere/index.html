@@ -526,6 +526,13 @@ function createSessionStore(initial){
   mode=next;return cloneSession(slots[next]);
  },peek:which=>slots[which]?cloneSession(slots[which]):null};
 }
+function chooseDrySpawn(query){
+ const reference=edgeRoute([...edgeGroups().keys()][0],true).start;
+ const ids=[];for(let id=0;id<topo.nodeCount;id++)if(heights[id]>=8)ids.push(id);
+ ids.sort((a,b)=>dot(topo.normal(b),reference)-dot(topo.normal(a),reference)||a-b);
+ for(const id of ids){const d=topo.normal(id),g=query(d);if(g&&g.floor-R>=5&&g.slope<=25)return {id,d,floor:g.floor,slope:g.slope}}
+ throw Error('No dry walkable spawn found');
+}
 function integrationAudit(){
  let roundTrip=0,seamPairs=0,maxCoordError=0,maxDirError=0;
  for(const face of CUBE_FACES)for(const x of [0,1024,2048,3072,4096])for(const z of [0,1024,2048,3072,4096]){
@@ -540,7 +547,9 @@ function integrationAudit(){
  const dev=store.switchTo('developer',initial);dev.body.r=999;dev.body.v[0]=88;dev.travel=90;
  const game=store.switchTo('game',dev),devAgain=store.switchTo('developer',game);
  const isolated=JSON.stringify(game)===JSON.stringify(initial)&&devAgain.body.r===999&&devAgain.body.v[0]===88&&initial.body.v[0]===1;
- return {revision:GAME_REV,ok:isolated&&maxCoordError<1e-8&&maxDirError<1e-10&&Math.abs(worldInfo().centerlineArcMeters-4096)<1e-8,world:worldInfo(),roundTrip,seamPairs,maxCoordError,maxDirError,sessionIsolation:isolated};
+ const cache=new Map(),lookup=id=>{if(!cache.has(id))cache.set(id,buildLOD(catalog.get(id),0));return cache.get(id)};
+ const spawn=chooseDrySpawn(d=>supportFromMeshes(d,lookup));
+ return {revision:GAME_REV,ok:isolated&&maxCoordError<1e-8&&maxDirError<1e-10&&Math.abs(worldInfo().centerlineArcMeters-4096)<1e-8&&spawn.floor-R>=5&&spawn.slope<=25,world:worldInfo(),roundTrip,seamPairs,maxCoordError,maxDirError,sessionIsolation:isolated,spawn:{node:spawn.id,face:faceUV(spawn.d).face,elevation:spawn.floor-R,slope:spawn.slope}};
 }
 const $=id=>document.getElementById(id);
 try{
@@ -808,7 +817,8 @@ window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));window.addE
 document.addEventListener('mousemove',e=>{if(!stress&&!physRun&&document.pointerLockElement===renderer.domElement){recordRaw(e);if(pointerFirst){pointerFirst=false;return}yaw(-e.movementX*.002);pitch=clamp(pitch-e.movementY*.002,-1.5,1.5)}});
 window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
 window.AFTERFALL_CUBE_DIAGNOSTICS=Object.freeze({runIntegrationTest:developerOnly(integrationAudit),runTerrainTest:developerOnly(test),runStreamingTest:developerOnly(test),runPhysicsTest:developerOnly(runPhysicsAudit),getPhysicsState:()=>body?bodySnapshot(body):null,getPhysicsReport:()=>JSON.parse(physicsJSON()),startPhysicsStress:developerOnly(beginPhysicalRun),stopPhysicsStress:developerOnly(finishPhysicalRun),runCameraTest:orientationSelfTest,getCameraDiagnostics:()=>JSON.parse(JSON.stringify(manualCamera)),resetCameraDiagnostics:developerOnly(()=>{manualCamera=newCameraRecord();resetMonitor()}),startStressTest:developerOnly(beginStress),stopStressTest:developerOnly(finishStress),getStressReport:()=>JSON.parse(stressText()),getRuntimeStats:runtimeStats,getReport:()=>JSON.parse(reportText()),getTerrainHeight:d=>height(unit(d)),getHydrologyTopology:()=>({kind:topo.kind,nodes:topo.nodeCount,seaLevel:0,outerBoundary:false}),getPlayer:()=>({face:faceUV(radial.toArray()).face,direction:radial.toArray(),crossings,elevation:(visibleRadius(radial.toArray())??surface(radial.toArray()))-R}),jumpToEdge:developerOnly(key=>{$('edge').value=key;jump()}),crossEdge:developerOnly(key=>{$('edge').value=key;traverse()})});
-jump();sessions=createSessionStore(sessionSnapshot());appMode='game';refreshModeUI();window.AFTERFALL_ENGINE=Object.freeze({revision:GAME_REV,getWorldInfo:worldInfo,getMode:()=>appMode,setMode:switchAppMode,getPlayerState:()=>body?cloneSession(bodySnapshot(body)):null,getFaceCoordinates:()=>faceMeters(radial.toArray()),faceMetersToDirection:directionFromMeters,getTerrainHeight:d=>height(unit(d)),getRenderedElevation:d=>{const r=visibleRadius(unit(d));return r===null?null:r-R},getSessionSnapshot:()=>cloneSession(sessionSnapshot())});$('status').textContent='Klar. Utviklermodus åpner alle tidligere tester.';$('loading').hidden=true;let last=performance.now();
+jump();const startSpawn=chooseDrySpawn(activeSupport);radial.copy(vec(startSpawn.d));forward.copy(vec(tangentAt(Math.abs(startSpawn.d[1])<.9?[0,1,0]:[1,0,0],startSpawn.d)));project();resetBody();replan(startSpawn.d);prevFace=faceUV(startSpawn.d).face;resetMonitor();
+sessions=createSessionStore(sessionSnapshot());appMode='game';refreshModeUI();window.AFTERFALL_ENGINE=Object.freeze({revision:GAME_REV,getWorldInfo:worldInfo,getMode:()=>appMode,setMode:switchAppMode,getPlayerState:()=>body?cloneSession(bodySnapshot(body)):null,getFaceCoordinates:()=>faceMeters(radial.toArray()),faceMetersToDirection:directionFromMeters,getTerrainHeight:d=>height(unit(d)),getRenderedElevation:d=>{const r=visibleRadius(unit(d));return r===null?null:r-R},getSessionSnapshot:()=>cloneSession(sessionSnapshot())});$('status').textContent='Klar. Utviklermodus åpner alle tidligere tester.';$('loading').hidden=true;let last=performance.now();
 renderer.setAnimationLoop(now=>{const raw=Math.max(0,now-last),dt=raw>1000?0:Math.min(.05,raw/1000);last=now;frameMs=frameMs?frameMs*.95+raw*.05:raw;fps=frameMs>0?1000/frameMs:0;
 if(document.hidden){if(stress)stress.hiddenFrames++;return}
 if(raw>1000){physAcc=0;resetMonitor();if(physRun)physicalRunFrame(raw);return}
