@@ -69,12 +69,15 @@ function terrainGeometry(m){
   const depth=Math.min(55,Math.max(3,tile.size/55));
   for(let i=0;i<edge.length;i++){
     const a=edge[i],b=edge[(i+1)%edge.length],k=v.length/3;
+    // Dedicated skirt vertices avoid bending the normals of the walkable surface.
+    v.push(vertices[3*a],vertices[3*a+1],vertices[3*a+2]);
     v.push(vertices[3*a],vertices[3*a+1]-depth,vertices[3*a+2]);
+    v.push(vertices[3*b],vertices[3*b+1],vertices[3*b+2]);
     v.push(vertices[3*b],vertices[3*b+1]-depth,vertices[3*b+2]);
     const ca=paint(heightFromLocal(vertices[3*a],vertices[3*a+1],vertices[3*a+2])).multiplyScalar(.67);
     const cb=paint(heightFromLocal(vertices[3*b],vertices[3*b+1],vertices[3*b+2])).multiplyScalar(.67);
-    colors.push(ca.r,ca.g,ca.b,cb.r,cb.g,cb.b);
-    idx.push(a,b,k,k,b,k+1); // two side triangles
+    colors.push(ca.r,ca.g,ca.b,ca.r,ca.g,ca.b,cb.r,cb.g,cb.b,cb.r,cb.g,cb.b);
+    idx.push(k,k+2,k+1,k+1,k+2,k+3); // two side triangles
   }
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));
