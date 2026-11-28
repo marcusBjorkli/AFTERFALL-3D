@@ -46,7 +46,7 @@ const assert=require('node:assert/strict');
     await page.waitForTimeout(450);
     await page.keyboard.up(key);
     const after=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getPlayer());
-    const stats=await page.evaluate(()=>({streaming:window.AFTERFALL_EARTH_LAB.getStreaming(),text:document.querySelector('#metrics').textContent}));
+    const stats=await page.evaluate(()=>({streaming:window.AFTERFALL_EARTH_LAB.getStreaming(),move:window.AFTERFALL_EARTH_LAB.getMoveDiagnostics(),text:document.querySelector('#metrics').textContent}));
     movement.push({key,meters:Math.hypot(after.x-before.x,after.z-before.z),before,after,stats});
   }
   console.log('Movement diagnostics:',JSON.stringify(movement));
