@@ -39,6 +39,8 @@ const assert=require('node:assert/strict');
   await page.screenshot({path:'diagnostic-output/earth-globe.png'});
   await page.locator('#toggleGlobe').click();
   assert.equal(await page.locator('#toggleGlobe').textContent(),'Globus');
+  const groundProbes=await page.evaluate(()=>[[-.1,0],[0,0],[.1,0],[0,-.1],[0,.1],[1,1]].map(p=>window.AFTERFALL_EARTH_LAB.probeGround(...p)));
+  console.log('Ground probes:',JSON.stringify(groundProbes));
   const movement=[];
   for(const key of ['w','s','a','d']){
     const before=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getPlayer());
