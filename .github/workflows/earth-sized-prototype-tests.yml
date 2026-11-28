@@ -1,13 +1,13 @@
 name: AFTERFALL Earth-sized Planet Prototype
 on:
   push:
-    branches: [feature/earth-sized-prototype-a391342]
+    branches: [feature/earth-sized-prototype-a391342, feature/continental-relief-hydro-foundation-a391343]
     paths:
       - 'cube-sphere/earth-lab/**'
       - 'cube-sphere/planet-scale.mjs'
       - '.github/workflows/earth-sized-prototype-tests.yml'
   pull_request:
-    branches: [feature/planetary-scale-a391341]
+    branches: [feature/planetary-scale-a391341, feature/earth-sized-prototype-a391342]
     paths:
       - 'cube-sphere/earth-lab/**'
       - 'cube-sphere/planet-scale.mjs'
@@ -28,6 +28,8 @@ jobs:
         run: node --test cube-sphere/tests/planet-scale.test.mjs
       - name: Earth-sized geodesy and collision
         run: node --test cube-sphere/earth-lab/earth-model.test.mjs
+      - name: Sphere-wide catchment and river graph
+        run: node --test cube-sphere/earth-lab/hydrology-model.test.mjs
 
   browser-smoke:
     runs-on: ubuntu-latest
