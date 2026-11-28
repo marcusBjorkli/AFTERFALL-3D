@@ -217,6 +217,43 @@ export function profile(){
     localCapRadiusMeters:16384,seaLevelMeters:SEA_LEVEL,continentThreshold:CONTINENT_THRESHOLD,
     status:'isolated prototype, not migrated to live world'};
 }
+/* Equal-area physical sampling, not cube-face cell counts.
+ * Regional counts are an analysis baseline; no mountain heights are changed.
+ * Continent IDs follow closest geological cap centre rather than painted biome.
+ */
+export function continentalReliefSurvey(samples=8192){
+  if(!Number.isInteger(samples)||samples<100||samples>200000)throw RangeError('Invalid relief sample count');
+  const regions=CONTINENTS.map(c=>({id:c.id,landCells:0,
+    highMountains:0,highlands:0,hills:0,lowlands:0,mountainFootprint:0}));
+  let ocean=0;
+  const dirs=fibonacciDirections(samples);
+  for(const d of dirs){
+    const t=terrainSample(d);
+    if(!t.land){ocean++;continue}
+    let owner=0,score=-Infinity;
+    for(let i=0;i<CONTINENTS.length;i++){
+      const w=dot(d,CONTINENTS[i].center);
+      if(w>score){score=w;owner=i}
+    }
+    const r=regions[owner];r.landCells++;
+    if(t.relief==='high-mountain')r.highMountains++;
+    else if(t.relief==='highland')r.highlands++;
+    else if(t.relief==='hills')r.hills++;
+    else r.lowlands++;
+    if(t.mountainUpliftMeters>600)r.mountainFootprint++;
+  }
+  const land=samples-ocean;
+  return {seed:EARTH_SEED,revision:EARTH_LAB_REV,samples,
+    sampling:'equal-area Fibonacci sphere',landFraction:land/samples,oceanFraction:ocean/samples,
+    globalHighMountainFraction:land?regions.reduce((s,r)=>s+r.highMountains,0)/land:0,
+    globalMountainFootprintFraction:land?regions.reduce((s,r)=>s+r.mountainFootprint,0)/land:0,
+    continents:regions.map(r=>({...r,
+      landShare:land?r.landCells/land:0,
+      highMountainShare:r.landCells?r.highMountains/r.landCells:0,
+      mountainFootprintShare:r.landCells?r.mountainFootprint/r.landCells:0,
+      lowlandShare:r.landCells?r.lowlands/r.landCells:0}))};
+}
+
 export function survey(samples=1024){
   const result={total:samples,land:0,highMountain:0,highland:0,hills:0,lowland:0,ocean:0};
   for(const d of fibonacciDirections(samples)){
