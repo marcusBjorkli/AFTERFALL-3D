@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildHydrologyGraph,routeDrainage,buildEarthHydrology,drainageSummary
+  buildHydrologyGraph,routeDrainage,buildEarthHydrology,drainageSummary,groupLakeBasins,buildRiverChains
 } from './hydrology-model.mjs';
 import {R,EARTH_SEED} from './earth-model.mjs';
 
@@ -68,4 +68,61 @@ test('H04: source-level failures on invalid input are visible',()=>{
   assert.throws(()=>routeDrainage(buildHydrologyGraph(4,()=>1)),/ocean outlet/);
   const graph=buildHydrologyGraph(4,d=>d[1]>0?40:-40);
   assert.throws(()=>routeDrainage(graph,{riverMinAreaKm2:-1}));
+});
+
+test('H05: lake basins group contiguous spill-compatible flooded nodes once',()=>{
+  const graph=buildHydrologyGraph(16,d=>{
+    if(d[1]<-.15)return -200;
+    if(d[1]>.32&&d[0]>.2)return 20;
+    if(d[1]>.22&&d[0]>.05)return 350;
+    return 90+80*d[1];
+  });
+  const m=routeDrainage(graph,{riverMinAreaKm2:1000,lakeMinDepthMeters:10});
+  const groups=groupLakeBasins(graph,m);
+  assert.ok(groups.length>0,'expected lake components');
+  const seen=new Set();
+  for(const g of groups){
+    assert.equal(g.cells,g.cellIds.length);
+    assert.ok(g.areaKm2>0&&g.maxDepthMeters>10);
+    assert.ok(g.spillRangeMeters<=2*g.cells,'filled surface incompatible');
+    assert.ok(g.centerDirection.every(Number.isFinite));
+    if(g.outlet!==null){
+      assert.ok(g.cellIds.includes(g.outlet.from));
+      assert.ok(!g.cellIds.includes(g.outlet.to));
+    }
+    for(const id of g.cellIds){
+      assert.ok(!seen.has(id),'lake candidate belongs to multiple basins');
+      seen.add(id);
+    }
+  }
+  assert.equal(seen.size,m.lakes.length,'all candidates assigned to exactly one basin');
+  assert.deepEqual(groups,groupLakeBasins(graph,m),'lake basin IDs are stable');
+});
+
+test('H06: all river reaches belong to one continuous confluence-aware centerline',()=>{
+  const {graph,drainage}=buildEarthHydrology(20,{riverMinAreaKm2:9000});
+  const chains=buildRiverChains(graph,drainage);
+  assert.equal(chains.length,drainage.riverChains.length);
+  const reachIds=new Set();
+  for(const chain of chains){
+    assert.equal(chain.centerlineNodeIds.length,chain.reachFromIds.length+1);
+    assert.ok(chain.lengthKm>0&&chain.maxContributingAreaKm2>0);
+    for(let i=0;i<chain.reachFromIds.length;i++){
+      const from=chain.reachFromIds[i];
+      assert.ok(!reachIds.has(from),'duplicate river reach');
+      reachIds.add(from);
+      assert.equal(chain.centerlineNodeIds[i],from);
+      assert.equal(drainage.downstream[from],chain.centerlineNodeIds[i+1]);
+    }
+  }
+  assert.equal(reachIds.size,drainage.reachCount);
+  const summary=drainageSummary(drainage);
+  assert.equal(summary.lakeBasins,drainage.lakeBasins.length);
+  assert.equal(summary.riverChains,chains.length);
+});
+
+test('H07: water basin tolerance parameters reject invalid inputs',()=>{
+  const {graph,drainage}=buildEarthHydrology(8);
+  assert.throws(()=>groupLakeBasins(graph,drainage,{levelToleranceMeters:-1}));
+  assert.throws(()=>groupLakeBasins(graph,drainage,{levelToleranceMeters:Infinity}));
 });
