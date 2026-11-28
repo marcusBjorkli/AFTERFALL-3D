@@ -102,7 +102,7 @@ function fibonacciDirections(n){
     return [r*Math.cos(a),y,r*Math.sin(a)];
   });
 }
-const CAL=Array.from({length:1024},(_,i)=>rawContinent(fibonacciDirections(1024)[i])).sort((a,b)=>a-b);
+const CAL=fibonacciDirections(1024).map(rawContinent).sort((a,b)=>a-b);
 const CONTINENT_THRESHOLD=CAL[Math.floor((1-.42)*CAL.length)];
 
 // Tectonic-style uplifts represented by finite geodesic belts.
