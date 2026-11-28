@@ -48,3 +48,11 @@ jobs:
           sleep 2
       - name: WebGL browser smoke test
         run: node cube-sphere/earth-lab/browser-smoke.cjs
+      - name: Archive rendered browser samples
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: earth-sized-prototype-browser-${{ github.run_id }}
+          path: diagnostic-output/
+          retention-days: 30
+          if-no-files-found: warn
