@@ -30,7 +30,7 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.m
 import {
   EARTH_LAB_REV,EARTH_SEED,R,CHUNK_METERS,EDIT_TARGET_METERS,chooseSpawn,
   createTangentFrame,directionFromTangent,worldToTangent,terrainSample,terrainHeight,
-  selectTiles,tileMesh,meshGroundY,profile,survey,continentalReliefSurvey,faceDirection
+  selectTiles,tileMesh,meshGroundY,profile,survey,continentalReliefSurvey,faceDirection,localMoveDelta
 } from './earth-model.mjs';
 import {buildEarthHydrology,drainageSummary} from './hydrology-model.mjs';
 
@@ -156,10 +156,8 @@ function updatePlayer(dt){
   const len=Math.hypot(mx,mz);
   if(len>.001){
     moveDebug.lastInput={mx,mz,dt};
-    mx/=Math.max(1,len);mz/=Math.max(1,len);
     const speed=keys.has('shift')||runTouch?5:2.8;
-    const sx=(mx*Math.cos(player.yaw)+mz*Math.sin(player.y))*speed*dt;
-    const sz=(-mx*Math.sin(player.yaw)+mz*Math.cos(player.yaw))*speed*dt;
+    const {dx:sx,dz:sz}=localMoveDelta(mx,mz,player.yaw,speed,dt);
     const nextX=player.x+sx,nextZ=player.z+sz,ground=findGround(nextX,nextZ);
     const here=findGround(player.x,player.z);
     moveDebug.lastAttempt={x:player.x,z:player.z,nextX,nextZ,sx,sz,mx,mz,yaw:player.yaw,speed,cosYaw:Math.cos(player.yaw),sinYaw:Math.sin(player.yaw),here,ground,active:active.size,dt};
