@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildHydrologyGraph,routeDrainage,buildEarthHydrology,drainageSummary,groupLakeBasins,buildRiverChains
+  buildHydrologyGraph,routeDrainage,buildEarthHydrology,drainageSummary,groupLakeBasins,buildRiverChains,buildHydraulicProfiles
 } from './hydrology-model.mjs';
 import {R,EARTH_SEED} from './earth-model.mjs';
 
@@ -125,4 +125,23 @@ test('H07: water basin tolerance parameters reject invalid inputs',()=>{
   const {graph,drainage}=buildEarthHydrology(8);
   assert.throws(()=>groupLakeBasins(graph,drainage,{levelToleranceMeters:-1}));
   assert.throws(()=>groupLakeBasins(graph,drainage,{levelToleranceMeters:Infinity}));
+});
+
+test('H08: hydraulic surface levels never rise along seeded lake-to-ocean river chains',()=>{
+  const {graph,drainage}=buildEarthHydrology(20,{riverMinAreaKm2:9000});
+  const profiles=buildHydraulicProfiles(graph,drainage);
+  assert.equal(profiles.length,drainage.riverChains.length);
+  assert.equal(profiles.length,drainage.hydraulicProfiles.length);
+  for(const p of profiles){
+    assert.ok(p.monotonic && p.regionalChannelValidated===false);
+    assert.ok(p.points.length>=2);
+    assert.ok(p.maximumImpliedDepthMeters>=0);
+    for(let i=1;i<p.points.length;i++){
+      assert.ok(p.points[i].distanceKm>p.points[i-1].distanceKm);
+      assert.ok(p.points[i].waterLevelMeters<=p.points[i-1].waterLevelMeters+1e-8);
+      assert.ok(p.points[i].minimumDepthMeters>=0);
+    }
+  }
+  assert.deepEqual(profiles,buildHydraulicProfiles(graph,drainage));
+  assert.equal(drainageSummary(drainage).hydraulicProfiles,profiles.length);
 });
