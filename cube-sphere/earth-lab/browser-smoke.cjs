@@ -51,8 +51,25 @@ const assert=require('node:assert/strict');
     const stats=await page.evaluate(()=>({streaming:window.AFTERFALL_EARTH_LAB.getStreaming(),move:window.AFTERFALL_EARTH_LAB.getMoveDiagnostics(),text:document.querySelector('#metrics').textContent}));
     movement.push({key,meters:Math.hypot(after.x-before.x,after.z-before.z),before,after,stats});
   }
-  console.log('Movement diagnostics:',JSON.stringify(movement));
-  assert.ok(movement.some(x=>x.meters>.2),'All WASD directions blocked on loaded chunks');
+  console.log('Movement diagnostics:',JSON.stringify(movement.map(x=>({
+    key:x.key,meters:x.meters,move:x.stats.move,streaming:x.stats.streaming
+  }))));
+  for(const direction of movement){
+    assert.ok(direction.meters>.15,'WASD '+direction.key+' blocked on a loaded chunk: '+JSON.stringify(direction.stats.move));
+    assert.ok(Number.isFinite(direction.after.x)&&Number.isFinite(direction.after.z),'Player position non-finite after '+direction.key);
+  }
+  await page.locator('#hydro').click();
+  await page.waitForFunction(()=>window.AFTERFALL_EARTH_LAB.getHydrologySummary()?.reaches>0,{timeout:15000});
+  const hydrology=await page.evaluate(()=>({
+    summary:window.AFTERFALL_EARTH_LAB.getHydrologySummary(),
+    lakes:window.AFTERFALL_EARTH_LAB.getHydrologyBasins(),
+    rivers:window.AFTERFALL_EARTH_LAB.getRiverChainSummaries()
+  }));
+  assert.ok(hydrology.summary.reaches>0 && hydrology.rivers.length>0);
+  assert.equal(hydrology.summary.lakeBasins,hydrology.lakes.length);
+  assert.equal(hydrology.summary.riverChains,hydrology.rivers.length);
+  await page.screenshot({path:'diagnostic-output/earth-hydrology.png'});
+  await page.locator('#hydro').click();
   const snapshot=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getStreaming());
   assert.ok(snapshot.active>0 && snapshot.fps>0);
   assert.ok(!errors.length,errors.join('\n'));
