@@ -4,7 +4,7 @@ import {
   EARTH_LAB_REV,EARTH_SEED,R,CHUNK_METERS,EDIT_TARGET_METERS,faceDirection,faceCoords,
   directionAt,greatCircleMeters,createTangentFrame,directionFromTangent,
   worldToTangent,terrainSample,terrainHeight,chooseSpawn,
-  selectTiles,tileMesh,meshGroundY,profile,survey
+  selectTiles,tileMesh,meshGroundY,profile,survey,continentalReliefSurvey,localMoveDelta
 } from './earth-model.mjs';
 
 const close=(a,b,tol,label='value')=>assert.ok(Math.abs(a-b)<=tol,`${label}: ${a} vs ${b}, tol ${tol}`);
@@ -104,4 +104,61 @@ test('S08: negative input and invalid mesh resolution rejected',()=>{
   assert.throws(()=>directionFromTangent(createTangentFrame([1,0,0]),NaN,0));
   assert.throws(()=>selectTiles(NaN,0));
   assert.throws(()=>tileMesh(createTangentFrame([1,0,0]),{x:0,z:0,size:64},1));
+});
+
+test('S09: continental mountain footprint is measured with equal-area weighting',()=>{
+  const a=continentalReliefSurvey(2048),b=continentalReliefSurvey(2048);
+  assert.deepEqual(a,b);
+  assert.equal(a.continents.length,3);
+  assert.equal(a.continents.reduce((s,r)=>s+r.landCells,0)+Math.round(a.oceanFraction*2048),2048);
+  for(const r of a.continents){
+    assert.ok(r.landCells>0);
+    assert.ok(r.lowlandShare>=0&&r.lowlandShare<=1);
+    assert.ok(r.mountainFootprintShare>=0&&r.mountainFootprintShare<=1);
+  }
+  assert.ok(a.globalHighMountainFraction<.35);
+  console.log('Continent relief baseline',JSON.stringify({
+    landPct:(100*a.landFraction).toFixed(1),
+    highMountainPctLand:(100*a.globalHighMountainFraction).toFixed(1),
+    mountainFootprintPctLand:(100*a.globalMountainFootprintFraction).toFixed(1),
+    continents:a.continents.map(r=>({
+      id:r.id,highMountainPct:(100*r.highMountainShare).toFixed(1),
+      mountainFootprintPct:(100*r.mountainFootprintShare).toFixed(1),
+      lowlandPct:(100*r.lowlandShare).toFixed(1)}))
+  }));
+});
+
+test('S10: near player grid boundary never rejects valid local 64 m ground samples',()=>{
+  const frame=createTangentFrame(chooseSpawn().direction);
+  const tiles=[];
+  for(const tz of [-64,0])for(const tx of [-64,0]){
+    tiles.push(tileMesh(frame,{x:tx,z:tz,size:64,id:tx+':'+tz},8));
+  }
+  for(const [x,z] of [[0,0],[.001,0],[0,.001],[-.001,0],[0,-.001],[.1,0],[0,-.1],[1,1],[-1,-1]]){
+    const ground=tiles.map(tile=>meshGroundY(tile,x,z)).filter(y=>y!==null);
+    assert.ok(ground.length>0,'no mesh support at local '+x+','+z);
+    assert.ok(ground.every(Number.isFinite));
+    const variation=Math.max(...ground)-Math.min(...ground);
+    assert.ok(variation<.15,'tile seam collision height mismatch: '+variation);
+  }
+});
+
+test('S11: movement vectors must be finite, precise and directionally correct',()=>{
+  const speed=2.8,dt=.0167;
+  const w=localMoveDelta(0,1,0,speed,dt);
+  const s=localMoveDelta(0,-1,0,speed,dt);
+  const a=localMoveDelta(-1,0,0,speed,dt);
+  const d=localMoveDelta(1,0,0,speed,dt);
+  close(w.dx,0,1e-12);close(w.dz,speed*dt,1e-12);
+  close(s.dx,0,1e-12);close(s.dz,-speed*dt,1e-12);
+  close(a.dx,-speed*dt,1e-12);close(a.dz,0,1e-12);
+  close(d.dx,speed*dt,1e-12);close(d.dz,0,1e-12);
+  for(const yaw of [-Math.PI,-.5,0,.5,Math.PI,Math.PI*1.75]){
+    for(const strafe of [-1,0,1])for(const forward of [-1,0,1]){
+      const delta=localMoveDelta(strafe,forward,yaw,speed,dt);
+      assert.ok(Number.isFinite(delta.dx)&&Number.isFinite(delta.dz));
+      assert.ok(Math.hypot(delta.dx,delta.dz)<=speed*dt+1e-12);
+    }
+  }
+  assert.throws(()=>localMoveDelta(0,1,NaN,speed,dt));
 });

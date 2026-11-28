@@ -22,6 +22,22 @@ const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 const smooth=x=>{x=clamp(x);return x*x*(3-2*x)};
 const DEG=PI/180;
 
+/* Independent player input transform, verified without browser state.
+ * Forward = +north, strafe right = +east at yaw 0.
+ */
+export function localMoveDelta(strafe,forward,yaw,speed,dt){
+  if([strafe,forward,yaw,speed,dt].some(v=>!Number.isFinite(v))||speed<0||dt<0)
+    throw new RangeError('Non-finite or negative player movement parameter');
+  const mag=Math.hypot(strafe,forward);
+  if(mag<1e-12)return {dx:0,dz:0};
+  const scale=Math.min(1,1/mag)*speed*dt;
+  const sin=Math.sin(yaw),cos=Math.cos(yaw);
+  const dx=(strafe*cos+forward*sin)*scale;
+  const dz=(forward*cos-strafe*sin)*scale;
+  if(!Number.isFinite(dx)||!Number.isFinite(dz))throw Error('Invalid local movement delta');
+  return {dx,dz};
+}
+
 export function directionAt(latDegrees,lonDegrees){
   const lat=latDegrees*DEG,lon=lonDegrees*DEG;
   return [Math.cos(lat)*Math.cos(lon),Math.sin(lat),Math.cos(lat)*Math.sin(lon)];
@@ -208,7 +224,19 @@ export function meshGroundY(mesh,x,z){
   const j=Math.min(segments-1,Math.max(0,Math.floor((z-tile.z)/tile.size*segments)));
   const at=k=>[v[k*3],v[k*3+1],v[k*3+2]];
   const a=j*(segments+1)+i,b=a+1,c=a+segments+1,d=c+1,p=[x,z];
-  return barycentricHeight(p,at(a),at(c),at(b))??barycentricHeight(p,at(b),at(c),at(d));
+  const exact=barycentricHeight(p,at(a),at(c),at(b))??barycentricHeight(p,at(b),at(c),at(d));
+  if(exact!==null)return exact;
+  // Radial ECEF -> local tangent vertices have slightly nonuniform x/z,
+  // so an axis-aligned grid cell estimate can select the wrong physical
+  // triangle very near an edge. Use the corresponding visual triangle's
+  // vertex heights in grid-parametric space rather than rejecting motion.
+  // Max local near-tile deviation is bounded by (height/R) * cell size;
+  // long-term collision should select actual mesh triangles via a spatial BVH.
+  const fx=Math.max(0,Math.min(1,(x-tile.x)/tile.size*segments-i));
+  const fz=Math.max(0,Math.min(1,(z-tile.z)/tile.size*segments-j));
+  const A=v[3*a+1],B=v[3*b+1],C=v[3*c+1],D=v[3*d+1];
+  return fx+fz<=1?(1-fx-fz)*A+fx*B+fz*C:
+    (1-fz)*B+(1-fx)*C+(fx+fz-1)*D;
 }
 export function profile(){
   return {revision:EARTH_LAB_REV,seed:EARTH_SEED,planet:EARTH_SIZE_REFERENCE,
@@ -217,6 +245,43 @@ export function profile(){
     localCapRadiusMeters:16384,seaLevelMeters:SEA_LEVEL,continentThreshold:CONTINENT_THRESHOLD,
     status:'isolated prototype, not migrated to live world'};
 }
+/* Equal-area physical sampling, not cube-face cell counts.
+ * Regional counts are an analysis baseline; no mountain heights are changed.
+ * Continent IDs follow closest geological cap centre rather than painted biome.
+ */
+export function continentalReliefSurvey(samples=8192){
+  if(!Number.isInteger(samples)||samples<100||samples>200000)throw RangeError('Invalid relief sample count');
+  const regions=CONTINENTS.map(c=>({id:c.id,landCells:0,
+    highMountains:0,highlands:0,hills:0,lowlands:0,mountainFootprint:0}));
+  let ocean=0;
+  const dirs=fibonacciDirections(samples);
+  for(const d of dirs){
+    const t=terrainSample(d);
+    if(!t.land){ocean++;continue}
+    let owner=0,score=-Infinity;
+    for(let i=0;i<CONTINENTS.length;i++){
+      const w=dot(d,CONTINENTS[i].center);
+      if(w>score){score=w;owner=i}
+    }
+    const r=regions[owner];r.landCells++;
+    if(t.relief==='high-mountain')r.highMountains++;
+    else if(t.relief==='highland')r.highlands++;
+    else if(t.relief==='hills')r.hills++;
+    else r.lowlands++;
+    if(t.mountainUpliftMeters>600)r.mountainFootprint++;
+  }
+  const land=samples-ocean;
+  return {seed:EARTH_SEED,revision:EARTH_LAB_REV,samples,
+    sampling:'equal-area Fibonacci sphere',landFraction:land/samples,oceanFraction:ocean/samples,
+    globalHighMountainFraction:land?regions.reduce((s,r)=>s+r.highMountains,0)/land:0,
+    globalMountainFootprintFraction:land?regions.reduce((s,r)=>s+r.mountainFootprint,0)/land:0,
+    continents:regions.map(r=>({...r,
+      landShare:land?r.landCells/land:0,
+      highMountainShare:r.landCells?r.highMountains/r.landCells:0,
+      mountainFootprintShare:r.landCells?r.mountainFootprint/r.landCells:0,
+      lowlandShare:r.landCells?r.lowlands/r.landCells:0}))};
+}
+
 export function survey(samples=1024){
   const result={total:samples,land:0,highMountain:0,highland:0,hills:0,lowland:0,ocean:0};
   for(const d of fibonacciDirections(samples)){
