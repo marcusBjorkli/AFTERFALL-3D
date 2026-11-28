@@ -745,7 +745,7 @@ function install(p,lod,plan=planned(p)){
 function commitMesh(p,data,buildMs){
  const prior=active.get(p.id),start=performance.now(),g=new THREE.BufferGeometry();
  g.setAttribute('position',new THREE.Float32BufferAttribute(data.vertices,3));g.setIndex(data.indices);
- const colors=[];for(const h of data.vertexHeights){const c=new THREE.Color(h<0?0xa99d77:h<5?0xc1b78c:h<55?0x6f9251:h<95?0x777e72:0xb6b9b3);colors.push(c.r,c.g,c.b)}
+ const colors=[],palette=[0xa99d77,0xc1b78c,0x6f9251,0x777e72,0xb6b9b3].map(v=>new THREE.Color(v));for(const h of data.vertexHeights){const c=palette[h<0?0:h<5?1:h<55?2:h<95?3:4];colors.push(c.r,c.g,c.b)}
  g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.computeVertexNormals();
  const land=new THREE.Mesh(g,landMat);let water=null;
  if(data.water.length){const w=new THREE.BufferGeometry();w.setAttribute('position',new THREE.Float32BufferAttribute(data.water,3));w.computeVertexNormals();water=new THREE.Mesh(w,seaMat)}
@@ -753,12 +753,12 @@ function commitMesh(p,data,buildMs){
  if(prior){for(const m of [prior.land,prior.water])if(m){scene.remove(m);m.geometry.dispose();metrics.disposed++}metrics.replaced++}
  pending.delete(p.id);metrics.built++;const ms=buildMs+performance.now()-start;metrics.totalGenMs+=ms;metrics.maxGenMs=Math.max(ms,metrics.maxGenMs);metrics.peakActive=Math.max(metrics.peakActive,active.size);
 }
-function ensureNear(d){
+function ensureNear(d,forceFine=true){
  focusAt(d);const owner=patchAt(d);
  for(const id of requiredNear(d)){
   const p=catalog.get(id),g=active.get(id)?.data;let urgent=id===owner.id;
   if(!urgent&&dot(d,axis(p.face))>0){const [x,y]=qLocal(d,p);urgent=x>=-1&&x<=Q_SPAN+1&&y>=-1&&y<=Q_SPAN+1}
-  if(!g||(urgent&&(!qLeaf(d,p,g)||qLeaf(d,p,g).size>Q_MIN)))install(p,0);else g.lod=0;
+  if(!g||(forceFine&&urgent&&(!qLeaf(d,p,g)||qLeaf(d,p,g).size>Q_MIN)))install(p,0);else g.lod=0;
  }
  const g=active.get(owner.id)?.data;return g?meshHeight(d,owner,g):null
 }
@@ -881,7 +881,7 @@ function checkLiveStress(){
  if(sceneMeshes.length!==owned.size||sceneMeshes.some(x=>!owned.has(x))||active.size!==catalog.size||stats.gpuGeometries>stats.liveGeometries)stressError('resourceAccounting',{sceneMeshes:sceneMeshes.length,owned:owned.size,gpu:stats.gpuGeometries,active:active.size});
  q.peakGPU=Math.max(q.peakGPU,stats.gpuGeometries);q.minGPU=Math.min(q.minGPU,stats.gpuGeometries);q.peakLive=Math.max(q.peakLive,stats.liveGeometries);q.minLive=Math.min(q.minLive,stats.liveGeometries);q.peakPending=Math.max(q.peakPending,stats.pendingChunks);q.peakChunks=Math.max(q.peakChunks,stats.activeChunks);
  if(!stats.pendingChunks&&q.settledGPU.length<2000)q.settledGPU.push({elapsed:q.elapsed,gpu:stats.gpuGeometries,live:stats.liveGeometries});
- if(q.samples.length<2000)q.samples.push({elapsed:q.elapsed,face:p.face,chunkID:p.id,...stats});
+ if(q.samples.length<2000)q.samples.push({elapsed:q.elapsed,face:p.face,chunkID:p.id,localChunkMeters:qLeaf(n,p,a.data)?.size*Q_UNIT,...stats});
 }
 function percentileFrame(q,percentile){if(!q.frameCount)return null;let k=0;for(let i=0;i<q.frameHistogram.length;i++){k+=q.frameHistogram[i];if(k>=Math.ceil(q.frameCount*percentile))return i===200?'≥200':i+1}return null}
 function stressSnapshot(q,reason='running'){
@@ -1007,7 +1007,7 @@ function switchAppMode(next){
  if(!isDeveloper()){globe=false;physicsMode=true;if(!body)resetBody();debugEnabled=false}
  refreshModeUI();$('status').textContent='Modus byttet. Spilløkten og utviklerøkten er adskilt.';return true
 }
-$('modeSwitch').onclick=()=>{switchAppMode(isDeveloper()?'game':'developer');$('modeSwitch').blur()};let lastHierarchyReport=null;function runHierarchyAudit(){if(stress||physRun)throw Error('Stopp aktiv test først');lastHierarchyReport=hierarchyAudit();console.log(lastHierarchyReport);$('status').textContent='Quadtree-test: '+(lastHierarchyReport.ok?'BESTÅTT':'FEIL')+' · '+lastHierarchyReport.errorCount+' feil';return lastHierarchyReport}
+$('modeSwitch').onclick=()=>{switchAppMode(isDeveloper()?'game':'developer');$('modeSwitch').blur()};let lastHierarchyReport=null;function runHierarchyAudit(){if(!isDeveloper()||stress||physRun)throw Error('Stopp aktiv test først');lastHierarchyReport=hierarchyAudit();console.log(lastHierarchyReport);$('status').textContent='Quadtree-test: '+(lastHierarchyReport.ok?'BESTÅTT':'FEIL')+' · '+lastHierarchyReport.errorCount+' feil';return lastHierarchyReport}
 $('hierarchyAudit').onclick=()=>{if(!stress&&!physRun)runHierarchyAudit()};
 $('hierarchyCopy').onclick=async()=>{if(stress||physRun)return;const value=JSON.stringify({audit:lastHierarchyReport||runHierarchyAudit(),runtime:runtimeStats(),world:worldInfo()},null,2);try{await navigator.clipboard.writeText(value);$('status').textContent='Quadtree-rapport kopiert'}catch{const t=$('reportText');t.hidden=false;t.value=value;t.focus();t.select();$('status').textContent='Trykk Ctrl+C for å kopiere rapporten'}};$('integrationAudit').onclick=()=>{const r=integrationAudit();console.log(r);$('status').textContent='Integrasjonstest: '+(r.ok?'BESTÅTT':'FEIL')};
 function developerOnly(fn){return (...args)=>{if(!isDeveloper())throw Error('Aktiver utviklermodus først');return fn(...args)}}
@@ -1016,7 +1016,7 @@ function project(){forward.addScaledVector(radial,-forward.dot(radial));if(forwa
 function jump(){if(!isDeveloper()||stress||physRun)return;resetMonitor();const e=edgeRoute($('edge').value,true);route=null;globe=false;ensureNear(e.start);radial.copy(vec(e.start));replan(e.start);forward.copy(vec(e.end));project();pitch=-.12;prevFace=faceUV(e.start).face;if(physicsMode)resetBody()}
 function traverse(){if(!isDeveloper()||stress||physRun)return;removeDebug();jump();const e=edgeRoute($('edge').value,true);route={from:vec(e.start),to:vec(e.end),t:0};$('status').textContent='Automatisk kryssing: '+e.a+' → '+e.b}
 function yaw(a){if(stress)return;yawSinceSample+=a;inputYawMax=Math.max(inputYawMax,Math.abs(a)*DEG);forward.applyAxisAngle(radial,a);project()}
-function commitDirection(d){const next=vec(d).normalize();if(ensureNear(next.toArray())===null){metrics.blockedMoves++;return false}const old=radial.clone();radial.copy(next);rot.setFromUnitVectors(old,radial);forward.applyQuaternion(rot);project();return true}
+function commitDirection(d){const next=vec(d).normalize();if(ensureNear(next.toArray(),false)===null){metrics.blockedMoves++;return false}const old=radial.clone();radial.copy(next);rot.setFromUnitVectors(old,radial);forward.applyQuaternion(rot);project();return true}
 function move(dir,m){const a=m/R,next=radial.clone().multiplyScalar(Math.cos(a)).addScaledVector(dir,Math.sin(a)).normalize();if(commitDirection(next.toArray()))travel+=m}
 let orbitN=[0,0,1],orbitUp=[0,1,0],orbitZoom=2.9,orbitPointer=null,orbitLast=null;
 function toggleGlobe(){
@@ -1030,7 +1030,7 @@ renderer.domElement.addEventListener('pointerdown',e=>{if(!globe||e.button!==0)r
 renderer.domElement.addEventListener('pointermove',e=>{if(!globe||orbitPointer!==e.pointerId||!orbitLast)return;const o=orbitRotate(orbitN,orbitUp,e.clientX-orbitLast[0],e.clientY-orbitLast[1]);orbitN=o.n;orbitUp=o.up;orbitLast=[e.clientX,e.clientY]});
 for(const event of ['pointerup','pointercancel','lostpointercapture'])renderer.domElement.addEventListener(event,e=>{if(e.pointerId===orbitPointer){orbitPointer=null;orbitLast=null}});
 renderer.domElement.addEventListener('wheel',e=>{if(globe){e.preventDefault();orbitZoom=clamp(orbitZoom*Math.exp(e.deltaY*.001),1.25,5)}},{passive:false});
-function cameraUpdate(){const r=visibleRadius(radial.toArray())??surface(radial.toArray());if(globe){camera.position.copy(vec(orbitN)).multiplyScalar(R*orbitZoom);camera.up.copy(vec(orbitUp));camera.lookAt(0,0,0)}else{camera.position.copy(radial).multiplyScalar(physicsMode&&!stress&&!route&&body?body.r+PHYS.eye:Math.max(r,R)+1.72);camera.up.copy(radial);const b=cameraBasis(radial.toArray(),forward.toArray(),pitch);camera.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(vec(b.right),vec(b.up),vec(b.back)))}const face=faceUV(radial.toArray()).face;if(prevFace&&face!==prevFace)crossings++;prevFace=face;$('hud').textContent='Kubeflate: '+face+' | Terrengkote: '+(r-R).toFixed(2)+' m\nPlanet: R='+R.toFixed(2)+' m | Kantkryssinger: '+crossings+'\nTilbakelagt (nominell): '+travel.toFixed(1)+' m';$('reticle').style.display=globe?'none':'block';if(performance.now()-lastHud>250){lastHud=performance.now();physicalHUD();if(!isDeveloper()&&body){const p=faceMeters(body.n);$('gamePosition').textContent=p.face+' · X '+p.x.toFixed(1)+' m · Z '+p.z.toFixed(1)+' m · kote '+(body.r-R).toFixed(1)+' m';$('gameMotion').textContent=(body.grounded?'På bakken':'I luften')+' · '+magnitude(body.v).toFixed(1)+' m/s'}const a=runtimeStats();$('perf').textContent='FPS '+a.fps.toFixed(0)+' | '+a.frameMs.toFixed(1)+' ms | Chunks '+a.activeChunks+' / kø '+a.pendingChunks+'\nLOD 0/1/2/3: '+a.lod.join(' / ')+'\nQuadtree-blad: '+a.hierarchyLeaves+' | 64 m: '+a.leafDepths[6]+' | Byggesteg '+a.buildSlices+'\nTerrengtriangler: '+a.terrainTriangles+' | GPU: '+a.gpuGeometries+' | Draw calls: '+a.drawCalls+'\nGenerering snitt/maks: '+a.avgGenerationMs.toFixed(2)+' / '+a.maxGenMs.toFixed(2)+' ms | Frigjort: '+a.disposed+' | Blokkerte: '+a.blockedMoves}}
+function cameraUpdate(){const r=visibleRadius(radial.toArray())??surface(radial.toArray());if(globe){camera.position.copy(vec(orbitN)).multiplyScalar(R*orbitZoom);camera.up.copy(vec(orbitUp));camera.lookAt(0,0,0)}else{camera.position.copy(radial).multiplyScalar(physicsMode&&!stress&&!route&&body?body.r+PHYS.eye:Math.max(r,R)+1.72);camera.up.copy(radial);const b=cameraBasis(radial.toArray(),forward.toArray(),pitch);camera.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(vec(b.right),vec(b.up),vec(b.back)))}const face=faceUV(radial.toArray()).face;if(prevFace&&face!==prevFace)crossings++;prevFace=face;$('hud').textContent='Kubeflate: '+face+' | Terrengkote: '+(r-R).toFixed(2)+' m\nPlanet: R='+R.toFixed(2)+' m | Kantkryssinger: '+crossings+'\nTilbakelagt (nominell): '+travel.toFixed(1)+' m';$('reticle').style.display=globe?'none':'block';if(performance.now()-lastHud>250){lastHud=performance.now();physicalHUD();if(!isDeveloper()&&body){const p=faceMeters(body.n);$('gamePosition').textContent=p.face+' · X '+p.x.toFixed(1)+' m · Z '+p.z.toFixed(1)+' m · kote '+(body.r-R).toFixed(1)+' m';$('gameMotion').textContent=(body.grounded?'På bakken':'I luften')+' · '+magnitude(body.v).toFixed(1)+' m/s'}const a=runtimeStats();$('perf').textContent='FPS '+a.fps.toFixed(0)+' | '+a.frameMs.toFixed(1)+' ms | Chunks '+a.activeChunks+' / kø '+a.pendingChunks+'\nMakroprioritet 0/1/2/3: '+a.lod.join(' / ')+'\nQuadtree-blad: '+a.hierarchyLeaves+' | 64 m: '+a.leafDepths[6]+' | Byggesteg '+a.buildSlices+'\nTerrengtriangler: '+a.terrainTriangles+' | GPU: '+a.gpuGeometries+' | Draw calls: '+a.drawCalls+'\nGenerering snitt/maks: '+a.avgGenerationMs.toFixed(2)+' / '+a.maxGenMs.toFixed(2)+' ms | Frigjort: '+a.disposed+' | Blokkerte: '+a.blockedMoves}}
 function test(){if(!isDeveloper()||stress||physRun){$('status').textContent='Stopp aktiv test først';return report}report=streamingAudit();report.runtime=runtimeStats();$('status').textContent=(report.ok?'BESTÅTT':'FEIL')+' · '+report.lodPairs+' LOD-par · '+report.openEdges+' åpne kanter · '+report.errorCount+' avvik';console.log(report);return report}
 function reportText(){if(!report&&!stress&&!physRun&&isDeveloper())test();return JSON.stringify({...report,buildRevision:GAME_REV,integration:integrationAudit(),runtime:runtimeStats()},null,2)}
 function download(){const url=URL.createObjectURL(new Blob([reportText()],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='afterfall-E4A322A2-streaming.json';document.body.appendChild(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(url)},120000)}
