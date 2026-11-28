@@ -1,6 +1,6 @@
-<!doctype html><html lang="nb"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AFTERFALL · E.4A.3.2.2A.3.9.1.1</title><style>
+<!doctype html><html lang="nb"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AFTERFALL · E.4A.3.2.2A.3.9.1.2</title><style>
 *{box-sizing:border-box}html,body{margin:0;overflow:hidden;background:#15221d;color:#edf5eb;font:14px system-ui,sans-serif}canvas{display:block;touch-action:none}#panel{position:absolute;top:12px;left:12px;max-width:min(420px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;padding:14px;background:#13201ee8;border:1px solid #71907a;border-radius:6px}h1{margin:0 0 6px;font-size:19px}small{color:#bbcbbd}p{margin:8px 0;line-height:1.5}button,select{font:inherit;color:#eef5ec;background:#304b3c;border:1px solid #71907a;border-radius:4px;padding:7px;margin:3px 2px 3px 0}#hud,#perf{white-space:pre-line;font-variant-numeric:tabular-nums}#error{color:#ffb8ab}#reticle{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none}#loading{position:absolute;inset:0;display:grid;place-content:center;background:#15231d;z-index:4}#loading[hidden]{display:none}</style></head><body>
-<div id="loading">Genererer sfærisk testterreng …</div><div id="panel"><h1>AFTERFALL · E.4A.3.2.2A.3.9.1.1</h1><small>Early Gameplay Integration · felles verdensmotor</small><p id="modeLabel"></p><button id="modeSwitch">Utviklermodus</button><div id="gamePanel"><p id="gamePosition"></p><p id="gameMotion"></p><p>WASD: gå · Shift: løp · Mellomrom: hopp · mus/piltaster: se · Esc: frigi mus</p><small>6 kubeflater · 16384 m nominell side / senterbue. Inventar og overlevelse kommer i egne integrasjonstrinn. Hav er foreløpig visuelt.</small></div><div id="developerPanel" hidden><p id="hud"></p><p>WASD: gå · Shift: løp / rask utviklerferdsel · Mellomrom: hopp · piltaster: se · klikk på terreng: musestyring · Esc: frigi mus · V: globus</p><button id="globe">Globus / spiller</button><small>Globus: dra med venstre museknapp i alle retninger; rull for zoom. WASD/piltaster er deaktivert i globus.</small><button id="audit">Kjør terrengtest</button><button id="integrationAudit">Integrasjonstest</button><button id="export">Eksporter JSON</button><button id="copy">Kopier JSON</button><p id="perf"></p><details open><summary>Radial spillerfysikk</summary><p id="physicsHud" style="white-space:pre-line"></p><button id="modePhysics">Modus: fysisk spiller</button><button id="physicsAudit">Fysikktest</button><button id="physicsQuick">60 s fysikk</button><button id="physicsFull">15 min fysikk</button><button id="physicsStop">Stopp fysikk</button><button id="dropTest">Fall 10 m</button><button id="physicsDebug">Vis kapsel (globus)</button><button id="physicsCopy">Kopier fysikk</button><button id="physicsExport">Eksporter fysikk</button><p id="physicsStatus"></p><small>WASD: gå · Shift: løp · Mellomrom: hopp. Hav er foreløpig kun grafikk.</small></details><details open><summary>Automatisk belastningstest</summary><button id="quickStress">Hurtigtest</button><button id="fullStress">15 min test</button><button id="stopStress">Stopp</button><button id="copyStress">Kopier belastning</button><button id="exportStress">Eksporter belastning</button><button id="copyCamera">Kopier kamera</button><p id="stressStatus"></p><small>Hold fanen synlig. Hurtigtest dekker rutene; 15 min kreves for langtidsmåling.</small></details><textarea id="reportText" hidden readonly rows="5" style="width:100%"></textarea><div><select id="edge"></select><button id="jump">Gå til kant</button><button id="traverse">Kryss kant</button></div><small>16384 m nominell side og senterbue; radial projeksjon med varierende lokal målestokk. Bygging og vedvarende lagring er ikke aktivert.</small></div><p id="status"></p><p id="error"></p></div><div id="reticle">+</div>
+<div id="loading">Genererer sfærisk testterreng …</div><div id="panel"><h1>AFTERFALL · E.4A.3.2.2A.3.9.1.2</h1><small>Early Gameplay Integration · felles verdensmotor</small><p id="modeLabel"></p><button id="modeSwitch">Utviklermodus</button><div id="gamePanel"><p id="gamePosition"></p><p id="gameMotion"></p><p>WASD: gå · Shift: løp · Mellomrom: hopp · mus/piltaster: se · Esc: frigi mus</p><small>6 kubeflater · 16384 m nominell side / senterbue. Inventar og overlevelse kommer i egne integrasjonstrinn. Hav er foreløpig visuelt.</small></div><div id="developerPanel" hidden><p id="hud"></p><p>WASD: gå · Shift: løp / rask utviklerferdsel · Mellomrom: hopp · piltaster: se · klikk på terreng: musestyring · Esc: frigi mus · V: globus</p><button id="globe">Globus / spiller</button><small>Globus: dra med venstre museknapp i alle retninger; rull for zoom. WASD/piltaster er deaktivert i globus.</small><button id="audit">Kjør terrengtest</button><button id="integrationAudit">Integrasjonstest</button><button id="hierarchyAudit">Quadtree-test</button><button id="export">Eksporter JSON</button><button id="copy">Kopier JSON</button><p id="perf"></p><details open><summary>Radial spillerfysikk</summary><p id="physicsHud" style="white-space:pre-line"></p><button id="modePhysics">Modus: fysisk spiller</button><button id="physicsAudit">Fysikktest</button><button id="physicsQuick">60 s fysikk</button><button id="physicsFull">15 min fysikk</button><button id="physicsStop">Stopp fysikk</button><button id="dropTest">Fall 10 m</button><button id="physicsDebug">Vis kapsel (globus)</button><button id="physicsCopy">Kopier fysikk</button><button id="physicsExport">Eksporter fysikk</button><p id="physicsStatus"></p><small>WASD: gå · Shift: løp · Mellomrom: hopp. Hav er foreløpig kun grafikk.</small></details><details open><summary>Automatisk belastningstest</summary><button id="quickStress">Hurtigtest</button><button id="fullStress">15 min test</button><button id="stopStress">Stopp</button><button id="copyStress">Kopier belastning</button><button id="exportStress">Eksporter belastning</button><button id="copyCamera">Kopier kamera</button><p id="stressStatus"></p><small>Hold fanen synlig. Hurtigtest dekker rutene; 15 min kreves for langtidsmåling.</small></details><textarea id="reportText" hidden readonly rows="5" style="width:100%"></textarea><div><select id="edge"></select><button id="jump">Gå til kant</button><button id="traverse">Kryss kant</button></div><small>16384 m nominell side og senterbue; radial projeksjon med varierende lokal målestokk. Bygging og vedvarende lagring er ikke aktivert.</small></div><p id="status"></p><p id="error"></p></div><div id="reticle">+</div>
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js';
 /* E.4A.3.2.2A — topology adapter; independent of Three.js and saves.
@@ -95,7 +95,7 @@ function worldTopologySelfTest(divisions=8,radius=1000){
 
 // World scale: 4096 m nominal face coordinates AND centerline surface arc.
 // Radial cube projection is not equal-area; actual local lengths vary.
-const GAME_REV='E.4A.3.2.2A.3.9.1.1',FACE_SIZE=16384;
+const GAME_REV='E.4A.3.2.2A.3.9.1.2',FACE_SIZE=16384;
 const SEED=206414,N=64,PATCH=16,R=2*FACE_SIZE/Math.PI,topo=createCubeSphereTopology(N,R);
 const add=(a,b)=>a.map((x,i)=>x+b[i]),sub=(a,b)=>a.map((x,i)=>x-b[i]),mul=(a,k)=>a.map(x=>x*k),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],unit=a=>mul(a,1/Math.hypot(...a)),clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 function hash(x,y,z){let h=SEED^Math.imul(x,374761393)^Math.imul(y,668265263)^Math.imul(z,1446648777);h=Math.imul(h^(h>>>13),1274126177);return ((h^(h>>>16))>>>0)/4294967295*2-1}
@@ -201,6 +201,7 @@ function rayHeight(d,t){
  return u>=-1e-5&&v>=-1e-5&&u+v<=1+1e-5?r:null;
 }
 function meshHeight(d,p,g){
+ if(g.hierarchical)return qMeshHeight(d,p,g);
  const {u,v}=faceUV(d,p.face),x=clamp((u+1)*N/2-p.i,0,PATCH),y=clamp((v+1)*N/2-p.j,0,PATCH),s=g.step,ix=Math.min(PATCH-s,Math.floor(x/s)*s),iy=Math.min(PATCH-s,Math.floor(y/s)*s);
  let hit=null;for(let a=Math.max(0,ix-s);a<=Math.min(PATCH-s,ix+s);a+=s)for(let b=Math.max(0,iy-s);b<=Math.min(PATCH-s,iy+s);b+=s)for(const t of g.cells.get(a+','+b)||[]){const h=rayHeight(d,t);if(h!==null)hit=hit===null?h:Math.max(hit,h)}return hit;
 }
@@ -372,6 +373,7 @@ function supportFromMeshes(d,lookup){
  const p=patchAt(d);let best=null;const candidates=[p.id,...p.neighbors];
  for(const id of candidates){
   const q=catalog.get(id),g=lookup(id);if(!g)continue;
+  if(g.hierarchical){for(const t of qTriangles(d,q,g)){const h=capsuleTriangleSupport(d,...t);if(h&&(!best||h.floor>best.floor))best={...h,chunkID:id,triangle:t}}continue}
   const facing=dot(d,axis(q.face));if(facing<=0)continue;
   const uv=faceUV(d,q.face),x=(uv.u+1)*N/2-q.i,y=(uv.v+1)*N/2-q.j;
   // At reference resolution, a one-cell halo is much wider than capsule.
@@ -508,7 +510,7 @@ function physicsAudit(){
 
 
 function worldInfo(){
- return {revision:GAME_REV,seed:SEED,faceCount:6,nominalFaceSideMeters:FACE_SIZE,centerlineArcMeters:Math.PI*R/2,radiusMeters:R,equatorMeters:2*Math.PI*R,nominalFaceAreaM2:FACE_SIZE**2,nominalTotalAreaM2:6*FACE_SIZE**2,sphericalAreaM2:4*Math.PI*R*R,divisions:N,nominalGridSpacing:FACE_SIZE/N,nominalPatchSide:FACE_SIZE*PATCH/N,patches:catalog.size,projection:'radial cube projection; not equal-area',seaLevel:0};
+ return {revision:GAME_REV,seed:SEED,faceCount:6,nominalFaceSideMeters:FACE_SIZE,centerlineArcMeters:Math.PI*R/2,radiusMeters:R,equatorMeters:2*Math.PI*R,nominalFaceAreaM2:FACE_SIZE**2,nominalTotalAreaM2:6*FACE_SIZE**2,sphericalAreaM2:4*Math.PI*R*R,divisions:N,nominalGridSpacing:FACE_SIZE/N,nominalPatchSide:FACE_SIZE*PATCH/N,patches:catalog.size,localChunkSideMeters:64,localInteriorGridMeters:8,localEditTargetMeters:.1,projection:'radial cube projection; not equal-area',seaLevel:0};
 }
 function faceMeters(d,force){const a=faceUV(unit(d),force);return {face:a.face,x:(a.u+1)*FACE_SIZE/2,z:(a.v+1)*FACE_SIZE/2}}
 function directionFromMeters(face,x,z){
@@ -562,6 +564,153 @@ function orbitAudit(){
  for(let i=0;i<1800;i++){const o=orbitRotate(n,up,Math.sin(i*.13)*20,Math.cos(i*.09)*30);n=o.n;up=o.up;faces.add(faceUV(n).face);maxOrtho=Math.max(maxOrtho,Math.abs(dot(n,up)));maxUnit=Math.max(maxUnit,Math.abs(magnitude(n)-1),Math.abs(magnitude(up)-1))}
  return {ok:maxOrtho<1e-10&&maxUnit<1e-10&&faces.size===6,steps:1800,faces:[...faces],maxOrtho,maxUnit};
 }
+
+/* A.3.9.1.2: six-face hierarchical mesh, grouped in the existing 96
+   macro patches. Each leaf covers a dyadic map square (min 64 m).
+   Leaf interiors have an 8x8 sampling grid; zipper strips join each
+   inner grid to the union of neighbor edge vertices. Macro boundaries
+   keep a canonical 64 m sampling interval, independent of local LOD.
+   No skirts/overlaps. Base height field is deterministic and unchanged. */
+const Q_UNIT=8,Q_N=FACE_SIZE/Q_UNIT,Q_SPAN=Q_N*PATCH/N,Q_MIN=64/Q_UNIT,Q_EDGE=64/Q_UNIT,Q_EDIT_TARGET=.1;
+function qDirection(face,x,y){
+ const a=2*x-Q_N,b=2*y-Q_N;
+ return unit(({'+X':[Q_N,b,-a],'-X':[-Q_N,b,a],'+Y':[a,Q_N,-b],'-Y':[a,-Q_N,b],'+Z':[a,b,Q_N],'-Z':[-a,b,-Q_N]})[face]);
+}
+function qCanonical(face,x,y){
+ const a=2*x-Q_N,b=2*y-Q_N;
+ return ({'+X':[Q_N,b,-a],'-X':[-Q_N,b,a],'+Y':[a,Q_N,-b],'-Y':[a,-Q_N,b],'+Z':[a,b,Q_N],'-Z':[-a,b,-Q_N]})[face].join(',');
+}
+function qOrigin(p){return [p.i*Q_N/N,p.j*Q_N/N]}
+function qLocal(d,p){const {u,v}=faceUV(d,p.face),[a,b]=qOrigin(p);return [(u+1)*Q_N/2-a,(v+1)*Q_N/2-b]}
+function qAnchor(d){
+ const p=faceMeters(d),x=clamp(Math.floor(p.x/64),0,FACE_SIZE/64-1),y=clamp(Math.floor(p.z/64),0,FACE_SIZE/64-1);
+ return {key:p.face+'/'+x+'/'+y,d:directionFromMeters(p.face,x*64+32,y*64+32)};
+}
+function qPlan(p,focus){
+ const [ox,oy]=qOrigin(p),leaves=[];
+ function split(x,y,size,depth){
+  const center=qDirection(p.face,ox+x+size/2,oy+y+size/2);
+  const dist=focus?distanceOnPlanet(center,focus):Infinity;
+  if(size>Q_MIN&&dist<size*Q_UNIT*1.4+144){
+   const h=size/2;split(x,y,h,depth+1);split(x+h,y,h,depth+1);split(x,y+h,h,depth+1);split(x+h,y+h,h,depth+1);
+  }else leaves.push({x,y,size,depth,id:p.id+'/'+depth+'/'+x+'/'+y});
+ }
+ split(0,0,Q_SPAN,0);
+ return {leaves,signature:leaves.map(v=>v.depth+':'+v.x+':'+v.y).join(';')};
+}
+function qBuild(p,lod,plan){
+ const [ox,oy]=qOrigin(p),vertices=[],indices=[],water=[],ids=[],vertexHeights=[],uv=[],vmap=new Map(),lines=new Map(),triangles=[],grid=new Int16Array((Q_SPAN/Q_MIN)**2),sideCount=Q_SPAN/Q_MIN;
+ const leaves=plan.leaves.map(v=>({...v,bins:Array.from({length:64},()=>[])}));
+ const line=(axis,value)=>axis+':'+value;
+ function register(axis,value,a,b,size){
+  const k=line(axis,value);if(!lines.has(k))lines.set(k,new Set());const set=lines.get(k),stride=value===0||value===Q_SPAN?Q_EDGE:size/8;
+  for(let i=a;i<=b;i+=stride)set.add(i);
+ }
+ for(let k=0;k<leaves.length;k++){
+  const {x,y,size}=leaves[k];register('h',y,x,x+size,size);register('h',y+size,x,x+size,size);register('v',x,y,y+size,size);register('v',x+size,y,y+size,size);
+  for(let j=y/Q_MIN;j<(y+size)/Q_MIN;j++)for(let i=x/Q_MIN;i<(x+size)/Q_MIN;i++)grid[j*sideCount+i]=k;
+ }
+ for(const [k,v] of lines)lines.set(k,[...v].sort((a,b)=>a-b));
+ function vertex(x,y){
+  const k=x+','+y;if(vmap.has(k))return vmap.get(k);
+  const d=qDirection(p.face,ox+x,oy+y),h=height(d),id=vertices.length/3;
+  vertices.push(...mul(d,R+h).map(Math.fround));uv.push([x,y]);ids.push(qCanonical(p.face,ox+x,oy+y));vertexHeights.push(h);vmap.set(k,id);return id;
+ }
+ function emit(l,a,b,c){
+  const t=[a,b,c],coords=t.map(i=>uv[i]),xyz=t.map(i=>vertices.slice(i*3,i*3+3)),tid=triangles.length;
+  indices.push(...t);triangles.push(xyz);
+  const step=l.size/8,ix0=clamp(Math.floor((Math.min(...coords.map(v=>v[0]))-l.x)/step),0,7),ix1=clamp(Math.floor((Math.max(...coords.map(v=>v[0]))-l.x)/step),0,7),iy0=clamp(Math.floor((Math.min(...coords.map(v=>v[1]))-l.y)/step),0,7),iy1=clamp(Math.floor((Math.max(...coords.map(v=>v[1]))-l.y)/step),0,7);
+  for(let y=iy0;y<=iy1;y++)for(let x=ix0;x<=ix1;x++)l.bins[y*8+x].push(tid);
+  const wet=[];
+  for(let i=0;i<3;i++){const j=(i+1)%3,h=vertexHeights[t[i]],k=vertexHeights[t[j]];if(h<=0)wet.push(mul(unit(xyz[i]),R));if(h*k<0)wet.push(add(xyz[i],mul(sub(xyz[j],xyz[i]),h/(h-k))))}
+  for(let i=1;i<wet.length-1;i++)water.push(...wet[0],...wet[i],...wet[i+1]);
+ }
+ function strip(l,outer,inner,axis,sign){
+  let i=0,j=0;
+  while(i<outer.length-1||j<inner.length-1){
+   if(i<outer.length-1&&(j===inner.length-1||sign*uv[outer[i+1]][axis]<=sign*uv[inner[j+1]][axis])){emit(l,outer[i],outer[i+1],inner[j]);i++}
+   else{emit(l,outer[i],inner[j+1],inner[j]);j++}
+  }
+ }
+ for(const l of leaves){
+  const {x,y,size}=l,h=size/8,I=(i,j)=>vertex(x+i*h,y+j*h),a=Array.from({length:7},(_,k)=>k+1);
+  for(let j=1;j<7;j++)for(let i=1;i<7;i++){emit(l,I(i,j),I(i+1,j),I(i+1,j+1));emit(l,I(i,j),I(i+1,j+1),I(i,j+1))}
+  const seg=(axis,v,lo,hi)=>lines.get(line(axis,v)).filter(k=>k>=lo&&k<=hi);
+  strip(l,seg('h',y,x,x+size).map(k=>vertex(k,y)),a.map(i=>I(i,1)),0,1);
+  strip(l,seg('v',x+size,y,y+size).map(k=>vertex(x+size,k)),a.map(i=>I(7,i)),1,1);
+  strip(l,seg('h',y+size,x,x+size).reverse().map(k=>vertex(k,y+size)),a.slice().reverse().map(i=>I(i,7)),0,-1);
+  strip(l,seg('v',x,y,y+size).reverse().map(k=>vertex(x,k)),a.slice().reverse().map(i=>I(1,i)),1,-1);
+ }
+ return {hierarchical:true,id:p.id,lod,meshID:p.id+'/Q',signature:plan.signature,vertices,indices,water,ids,vertexHeights,uv,triangles,leaves,grid,sideCount};
+}
+function qLeaf(d,p,g){
+ if(dot(d,axis(p.face))<=0)return null;const [x,y]=qLocal(d,p);
+ if(x<-.00001||y<-.00001||x>Q_SPAN+.00001||y>Q_SPAN+.00001)return null;
+ return g.leaves[g.grid[clamp(Math.floor(y/Q_MIN),0,g.sideCount-1)*g.sideCount+clamp(Math.floor(x/Q_MIN),0,g.sideCount-1)]];
+}
+function qTriangles(d,p,g,halo=1){
+ if(dot(d,axis(p.face))<=0)return [];
+ const [x,y]=qLocal(d,p);if(x< -halo||y< -halo||x>Q_SPAN+halo||y>Q_SPAN+halo)return [];
+ const leafIDs=new Set(),triIDs=new Set(),S=g.sideCount;
+ for(let j=clamp(Math.floor((y-halo)/Q_MIN),0,S-1);j<=clamp(Math.floor((y+halo)/Q_MIN),0,S-1);j++)for(let i=clamp(Math.floor((x-halo)/Q_MIN),0,S-1);i<=clamp(Math.floor((x+halo)/Q_MIN),0,S-1);i++)leafIDs.add(g.grid[j*S+i]);
+ for(const id of leafIDs){const l=g.leaves[id],step=l.size/8;
+  for(let j=clamp(Math.floor((y-halo-l.y)/step),0,7);j<=clamp(Math.floor((y+halo-l.y)/step),0,7);j++)for(let i=clamp(Math.floor((x-halo-l.x)/step),0,7);i<=clamp(Math.floor((x+halo-l.x)/step),0,7);i++)for(const t of l.bins[j*8+i])triIDs.add(t)
+ }
+ return [...triIDs].map(i=>g.triangles[i]);
+}
+function qRayHeight(d,t){
+ const [a,b,c]=t,n=cross(sub(b,a),sub(c,a)),den=dot(n,d);if(Math.abs(den)<1e-12)return null;
+ const r=dot(n,a)/den;if(r<=0)return null;return triangleContains(mul(d,r),a,b,c)?r:null;
+}
+function qMeshHeight(d,p,g){let best=null;for(const t of qTriangles(d,p,g)){const h=qRayHeight(d,t);if(h!==null)best=best===null?h:Math.max(best,h)}return best}
+function qBoundary(g){
+ const edges=new Map();
+ for(let i=0;i<g.indices.length;i+=3)for(let j=0;j<3;j++){const a=g.indices[i+j],b=g.indices[i+(j+1)%3],ka=g.ids[a],kb=g.ids[b],key=ka<kb?ka+'|'+kb:kb+'|'+ka;let e=edges.get(key);if(e)e.count++;else edges.set(key,{count:1,a,b})}
+ const out=new Map();let nonManifold=0;
+ for(const [k,e] of edges){if(e.count>2)nonManifold++;if(e.count===1){const a=g.ids[e.a]<g.ids[e.b]?e.a:e.b,b=a===e.a?e.b:e.a;out.set(k,[...g.vertices.slice(a*3,a*3+3),...g.vertices.slice(b*3,b*3+3)])}}
+ return {out,nonManifold}
+}
+function qExpectedBoundary(p){
+ const [ox,oy]=qOrigin(p),out=new Set();
+ for(let k=0;k<Q_SPAN;k+=Q_EDGE)for(const [a,b] of [[[k,0],[k+Q_EDGE,0]],[[k,Q_SPAN],[k+Q_EDGE,Q_SPAN]],[[0,k],[0,k+Q_EDGE]],[[Q_SPAN,k],[Q_SPAN,k+Q_EDGE]]]){
+  const x=qCanonical(p.face,ox+a[0],oy+a[1]),y=qCanonical(p.face,ox+b[0],oy+b[1]);out.add(x<y?x+'|'+y:y+'|'+x)
+ }return out
+}
+function hierarchyAudit(){
+ const errors=[],coarse=new Map(),border=new Map(),counts=new Array(7).fill(0),tested=new Set();
+ let errorCount=0,meshes=0,triCount=0,leafCount=0,coverageErrors=0,maxAreaError=0,missingRay=0,maxRayError=0,seamPairs=0,seamSegments=0,refinedMeshes=0,finestLeaves=0,regeneration=0;
+ const err=(type,detail={})=>{errorCount++;if(errors.length<80)errors.push({type,...detail})};
+ function audit(p,g){
+  meshes++;triCount+=g.indices.length/3;leafCount+=g.leaves.length;let area=0;const cells=new Uint8Array(g.sideCount*g.sideCount);
+  for(const l of g.leaves){counts[l.depth]++;if(l.size===Q_MIN)finestLeaves++;for(let j=l.y/Q_MIN;j<(l.y+l.size)/Q_MIN;j++)for(let i=l.x/Q_MIN;i<(l.x+l.size)/Q_MIN;i++)cells[j*g.sideCount+i]++}
+  if(cells.some(x=>x!==1)){coverageErrors++;err('leafCoverage',{chunk:p.id})}
+  for(let k=0;k<g.indices.length;k+=3){const t=g.indices.slice(k,k+3),[a,b,c]=t.map(i=>g.uv[i]),signed=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);area+=signed/2;
+   const xyz=g.triangles[k/3],n=cross(sub(xyz[1],xyz[0]),sub(xyz[2],xyz[0]));if(signed<=0||dot(n,xyz[0])<=0)err('invalidTriangle',{chunk:p.id,triangle:k/3});
+   if(k%321===0){const point=mul(xyz.reduce(add),1/3),d=unit(point),r=qMeshHeight(d,p,g);if(r===null){missingRay++;err('rayMissing',{chunk:p.id,direction:d})}else{const e=Math.abs(r-magnitude(point));maxRayError=Math.max(maxRayError,e);if(e>.002)err('rayMismatch',{chunk:p.id,error:e})}}
+  }
+  const e=Math.abs(area-Q_SPAN**2);maxAreaError=Math.max(maxAreaError,e);if(e>1e-7)err('area',{chunk:p.id,error:e});
+  const b=qBoundary(g),expected=qExpectedBoundary(p);if(b.nonManifold||b.out.size!==expected.size||[...expected].some(k=>!b.out.has(k)))err('boundary',{chunk:p.id,nonManifold:b.nonManifold,actual:b.out.size,expected:expected.size});
+  return b.out
+ }
+ function compare(a,b,pa,pb){let n=0;for(const [k,v] of a){const w=b.get(k);if(w){n++;seamSegments++;if(v.some((x,i)=>x!==w[i]))err('seamVertex',{chunks:[pa,pb],edge:k})}}if(n!==Q_SPAN/Q_EDGE)err('seamCoverage',{chunks:[pa,pb],n});seamPairs++}
+ for(const p of catalog.values()){const g=qBuild(p,3,qPlan(p,null)),b=audit(p,g);border.set(p.id,b);coarse.set(p.id,g.indices.length/3)}
+ for(const group of edgeOwners.values())compare(border.get(group[0]),border.get(group[1]),...group);
+ // Exercise local refinement on each of the six faces and every cube edge.
+ const focusList=CUBE_FACES.map(f=>axis(f));
+ for(const key of edgeGroups().keys()){const e=edgeRoute(key),d=unit(add(e.start,e.end));focusList.push(d)}
+ for(const [id] of cornerOwners)if(topo.aliases(id).length===3)focusList.push(topo.normal(id));
+ for(const d of focusList){
+  const owner=patchAt(d),p=owner,plan=qPlan(p,d),key=p.id+'|'+plan.signature;
+  if(tested.has(key))continue;tested.add(key);
+  const g=qBuild(p,0,plan),b=audit(p,g);refinedMeshes++;
+  for(const other of p.edgeNeighbors)compare(b,border.get(other),p.id,other);
+  const leaf=qLeaf(d,p,g),h=qMeshHeight(d,p,g);if(!leaf||leaf.size!==Q_MIN||h===null)err('localDetail',{chunk:p.id,direction:d});
+  const lookup=id=>id===p.id?g:null;const support=supportFromMeshes(d,lookup);if(!support||h!==null&&support.floor<h-.01)err('capsuleSupport',{chunk:p.id,direction:d});
+  if(regeneration<2){const again=qBuild(p,0,plan);if(JSON.stringify([g.vertices,g.indices])!==JSON.stringify([again.vertices,again.indices]))err('regeneration',{chunk:p.id});regeneration++}
+ }
+ return {revision:GAME_REV,ok:errorCount===0,errorCount,errors,meshes,refinedMeshes,trianglesTested:triCount,leafCount,finestLeaves,depthCounts:counts,coverageErrors,maxAreaError,missingRay,maxRayError,seamPairs,seamSegments,regeneration,coarsePlanetTriangles:[...coarse.values()].reduce((a,b)=>a+b,0),minChunkMeters:Q_MIN*Q_UNIT,interiorSampleMeters:Q_MIN*Q_UNIT/8,macroBoundarySpacingMeters:Q_EDGE*Q_UNIT,editResolutionTarget:Q_EDIT_TARGET};
+}
+
 const $=id=>document.getElementById(id);
 try{
 const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));renderer.setSize(innerWidth,innerHeight);document.body.prepend(renderer.domElement);
@@ -570,11 +719,14 @@ scene.add(new THREE.HemisphereLight(0xddeeff,0x434034,2));const sun=new THREE.Di
 
 const active=new Map(),pending=new Map(),metrics={built:0,disposed:0,totalGenMs:0,maxGenMs:0,blockedMoves:0,replaced:0,peakActive:0,peakGeometries:0};
 const landMat=new THREE.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:1}),seaMat=new THREE.MeshStandardMaterial({color:0x317a9e,flatShading:true,roughness:.65,side:THREE.DoubleSide});
-function install(p,lod){
- const prior=active.get(p.id);if(prior?.data.lod===lod){pending.delete(p.id);return}
- const start=performance.now(),data=buildLOD(p,lod),g=new THREE.BufferGeometry();
+let currentQAnchor=null,qPlanCache=new Map();
+function focusAt(d){const a=qAnchor(d);if(currentQAnchor?.key!==a.key){currentQAnchor=a;qPlanCache=new Map()}return currentQAnchor}
+function planned(p){if(!qPlanCache.has(p.id))qPlanCache.set(p.id,qPlan(p,currentQAnchor?.d??null));return qPlanCache.get(p.id)}
+function install(p,lod,plan=planned(p)){
+ const prior=active.get(p.id);if(prior?.data.signature===plan.signature){prior.data.lod=lod;pending.delete(p.id);return}
+ const start=performance.now(),data=qBuild(p,lod,plan),g=new THREE.BufferGeometry();
  g.setAttribute('position',new THREE.Float32BufferAttribute(data.vertices,3));g.setIndex(data.indices);
- const colors=[];for(const id of data.ids){const h=heights[id],c=new THREE.Color(h<0?0xa99d77:h<5?0xc1b78c:h<55?0x6f9251:h<95?0x777e72:0xb6b9b3);colors.push(c.r,c.g,c.b)}
+ const colors=[];for(const h of data.vertexHeights){const c=new THREE.Color(h<0?0xa99d77:h<5?0xc1b78c:h<55?0x6f9251:h<95?0x777e72:0xb6b9b3);colors.push(c.r,c.g,c.b)}
  g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.computeVertexNormals();
  const land=new THREE.Mesh(g,landMat);let water=null;
  if(data.water.length){const w=new THREE.BufferGeometry();w.setAttribute('position',new THREE.Float32BufferAttribute(data.water,3));w.computeVertexNormals();water=new THREE.Mesh(w,seaMat)}
@@ -582,12 +734,20 @@ function install(p,lod){
  if(prior){for(const m of [prior.land,prior.water])if(m){scene.remove(m);m.geometry.dispose();metrics.disposed++}metrics.replaced++}
  pending.delete(p.id);metrics.built++;const ms=performance.now()-start;metrics.totalGenMs+=ms;metrics.maxGenMs=Math.max(ms,metrics.maxGenMs);metrics.peakActive=Math.max(metrics.peakActive,active.size);
 }
-function ensureNear(d){for(const id of requiredNear(d))if(active.get(id)?.data.lod!==0)install(catalog.get(id),0);const p=patchAt(d),g=active.get(p.id)?.data;return g?meshHeight(d,p,g):null}
-function replan(d){const near=requiredNear(d);for(const p of catalog.values()){const cur=active.get(p.id)?.data.lod,l=desiredLOD(p,d,cur,near);if(cur===l)pending.delete(p.id);else pending.set(p.id,l)}}
-function processQueue(d){const near=requiredNear(d),jobs=[...pending].sort((a,b)=>distanceOnPlanet(catalog.get(a[0]).center,d)-distanceOnPlanet(catalog.get(b[0]).center,d)),begin=performance.now();for(let k=0;k<jobs.length&&k<2;k++){if(k&&performance.now()-begin>5)break;const [id,l]=jobs[k];install(catalog.get(id),near.has(id)?0:l)}}
+function ensureNear(d){
+ focusAt(d);const owner=patchAt(d);
+ for(const id of requiredNear(d)){
+  const p=catalog.get(id),g=active.get(id)?.data;let urgent=id===owner.id;
+  if(!urgent&&dot(d,axis(p.face))>0){const [x,y]=qLocal(d,p);urgent=x>=-1&&x<=Q_SPAN+1&&y>=-1&&y<=Q_SPAN+1}
+  if(!g||g.lod!==0||(urgent&&(!qLeaf(d,p,g)||qLeaf(d,p,g).size>Q_MIN)))install(p,0);
+ }
+ const g=active.get(owner.id)?.data;return g?meshHeight(d,owner,g):null
+}
+function replan(d){focusAt(d);const near=requiredNear(d);for(const p of catalog.values()){const g=active.get(p.id)?.data,l=desiredLOD(p,d,g?.lod,near),plan=planned(p);if(g?.lod===l&&g.signature===plan.signature)pending.delete(p.id);else pending.set(p.id,l)}}
+function processQueue(d){focusAt(d);const near=requiredNear(d),jobs=[...pending].sort((a,b)=>distanceOnPlanet(catalog.get(a[0]).center,d)-distanceOnPlanet(catalog.get(b[0]).center,d)),begin=performance.now();for(let k=0;k<jobs.length&&k<2;k++){if(k&&performance.now()-begin>5)break;const [id,l]=jobs[k];install(catalog.get(id),near.has(id)?0:l)}}
 function visibleRadius(d){const p=patchAt(d),g=active.get(p.id)?.data;return g?meshHeight(d,p,g):null}
 let frameMs=0,fps=0,lastPlan=0,lastHud=0;
-function runtimeStats(){const lod=[0,0,0,0];let terrainTriangles=0,waterTriangles=0,liveGeometries=0;for(const a of active.values()){lod[a.data.lod]++;terrainTriangles+=a.data.indices.length/3;waterTriangles+=a.data.water.length/9;liveGeometries+=1+(a.water?1:0)}return {fps,frameMs,activeChunks:active.size,pendingChunks:pending.size,lod,terrainTriangles,waterTriangles,liveGeometries,gpuGeometries:renderer.info.memory.geometries,drawCalls:renderer.info.render.calls,avgGenerationMs:metrics.built?metrics.totalGenMs/metrics.built:0,...metrics}}
+function runtimeStats(){const lod=[0,0,0,0];let terrainTriangles=0,waterTriangles=0,liveGeometries=0,hierarchyLeaves=0;const leafDepths=new Array(7).fill(0);for(const a of active.values()){lod[a.data.lod]++;hierarchyLeaves+=a.data.leaves.length;for(const l of a.data.leaves)leafDepths[l.depth]++;terrainTriangles+=a.data.indices.length/3;waterTriangles+=a.data.water.length/9;liveGeometries+=1+(a.water?1:0)}return {fps,frameMs,activeChunks:active.size,pendingChunks:pending.size,lod,hierarchyLeaves,leafDepths,terrainTriangles,waterTriangles,liveGeometries,gpuGeometries:renderer.info.memory.geometries,drawCalls:renderer.info.render.calls,avgGenerationMs:metrics.built?metrics.totalGenMs/metrics.built:0,...metrics}}
 for(const p of catalog.values())install(p,3);
 for(const key of edgeGroups().keys())$('edge').add(new Option(key,key));
 let radial=new THREE.Vector3(0,0,1),forward=new THREE.Vector3(1,0,0),pitch=-.12,globe=false,travel=0,prevFace=null,crossings=0,route=null,report=null;const vec=a=>new THREE.Vector3(...a),keys=new Set(),rot=new THREE.Quaternion();
@@ -618,7 +778,7 @@ function beginStress(mode='full'){
  if(document.hidden)throw Error('Test requires a visible tab');
  if(document.pointerLockElement)document.exitPointerLock();keys.clear();route=null;globe=false;
  const plan=stressPlan(),r=runtimeStats();
- stress={mode,targetSeconds:mode==='full'?900:0,speed:mode==='full'?180:600,startedAt:new Date().toISOString(),elapsed:0,simSeconds:0,distance:0,index:0,laps:0,plan,faces:new Set([faceUV(radial.toArray()).face]),directedEdges:new Set(),corners:new Set(),observedTransitions:new Set(),completedCircuits:{equator:0,meridian:0},camera:newCameraRecord(),manualCameraBefore:JSON.parse(JSON.stringify(manualCamera)),mixedSeamChecks:0,observedLODPairTypes:new Set(),seamCursor:0,errorCount:0,errors:[],samples:[],frameHistogram:new Uint32Array(201),frameCount:0,frameSum:0,maxFrameMs:0,hiddenFrames:0,collisionChecks:0,maxRayError:0,seamChecks:0,maxSeamError:0,peakGPU:0,minGPU:Infinity,peakLive:0,minLive:Infinity,peakPending:0,peakChunks:0,settledGPU:[],startRuntime:r,lastSample:-1,edgeObserved:false,routePrevious:faceUV(radial.toArray()).face,finishPending:false};
+ stress={mode,targetSeconds:mode==='full'?900:0,speed:(mode==='full'?180:600)*R/1024,startedAt:new Date().toISOString(),elapsed:0,simSeconds:0,distance:0,index:0,laps:0,plan,faces:new Set([faceUV(radial.toArray()).face]),directedEdges:new Set(),corners:new Set(),observedTransitions:new Set(),completedCircuits:{equator:0,meridian:0},camera:newCameraRecord(),manualCameraBefore:JSON.parse(JSON.stringify(manualCamera)),mixedSeamChecks:0,observedLODPairTypes:new Set(),seamCursor:0,errorCount:0,errors:[],samples:[],frameHistogram:new Uint32Array(201),frameCount:0,frameSum:0,maxFrameMs:0,hiddenFrames:0,collisionChecks:0,maxRayError:0,seamChecks:0,maxSeamError:0,peakGPU:0,minGPU:Infinity,peakLive:0,minLive:Infinity,peakPending:0,peakChunks:0,settledGPU:[],startRuntime:r,lastSample:-1,edgeObserved:false,routePrevious:faceUV(radial.toArray()).face,finishPending:false};
  resetMonitor();for(const id of ['audit','export','copy'])$(id).disabled=true;$('status').textContent='Belastningstest startet: '+(mode==='full'?'15 minutter':'én runde');$('stressStatus').textContent='Starter …';return true;
 }
 function advanceStress(dt,raw){
@@ -712,7 +872,7 @@ document.addEventListener('pointerlockchange',()=>{keys.clear();pointerFirst=!!d
 let body=null,physAcc=0,physicsMode=true,jumpQueued=false,physicsReport=null,physRun=null,lastPhysRun=null,debugBody=null,debugEnabled=false,physicsMs=0;
 const rawInput={events:0,maxX:0,maxY:0,largeEvents:0,examples:[],pointerLocks:[],lastAt:null};
 document.addEventListener('pointerlockchange',()=>{if(rawInput.pointerLocks.length<100)rawInput.pointerLocks.push({at:performance.now(),locked:!!document.pointerLockElement})});
-function activeSupport(d){const p=patchAt(d);if(active.get(p.id)?.data.lod!==0||[...requiredNear(d)].some(id=>active.get(id)?.data.lod!==0))ensureNear(d);return supportFromMeshes(d,id=>active.get(id)?.data)}
+function activeSupport(d){ensureNear(d);return supportFromMeshes(d,id=>active.get(id)?.data)}
 function resetBody(){const d=radial.toArray(),g=activeSupport(d);if(!g)throw Error('Cannot spawn physical body');body=createBody(d,g.floor+PHYS.skin,true);body.ground=g;physAcc=0;jumpQueued=false}
 function removeDebug(){if(!debugBody)return;scene.remove(debugBody);debugBody.geometry.dispose();debugBody.material.dispose();debugBody=null}
 function updateDebug(){
@@ -807,7 +967,7 @@ function switchAppMode(next){
  if(!isDeveloper()){globe=false;physicsMode=true;if(!body)resetBody();debugEnabled=false}
  refreshModeUI();$('status').textContent='Modus byttet. Spilløkten og utviklerøkten er adskilt.';return true
 }
-$('modeSwitch').onclick=()=>{switchAppMode(isDeveloper()?'game':'developer');$('modeSwitch').blur()};$('integrationAudit').onclick=()=>{const r=integrationAudit();console.log(r);$('status').textContent='Integrasjonstest: '+(r.ok?'BESTÅTT':'FEIL')};
+$('modeSwitch').onclick=()=>{switchAppMode(isDeveloper()?'game':'developer');$('modeSwitch').blur()};$('hierarchyAudit').onclick=()=>{if(stress||physRun)return;const r=hierarchyAudit();console.log(r);$('status').textContent='Quadtree-test: '+(r.ok?'BESTÅTT':'FEIL')+' · '+r.errorCount+' feil'};$('integrationAudit').onclick=()=>{const r=integrationAudit();console.log(r);$('status').textContent='Integrasjonstest: '+(r.ok?'BESTÅTT':'FEIL')};
 function developerOnly(fn){return (...args)=>{if(!isDeveloper())throw Error('Aktiver utviklermodus først');return fn(...args)}}
 
 function project(){forward.addScaledVector(radial,-forward.dot(radial));if(forward.lengthSq()<1e-10){forward.set(0,1,0).addScaledVector(radial,-radial.y);if(forward.lengthSq()<1e-10)forward.set(1,0,0)}forward.normalize()}
@@ -828,7 +988,7 @@ renderer.domElement.addEventListener('pointerdown',e=>{if(!globe||e.button!==0)r
 renderer.domElement.addEventListener('pointermove',e=>{if(!globe||orbitPointer!==e.pointerId||!orbitLast)return;const o=orbitRotate(orbitN,orbitUp,e.clientX-orbitLast[0],e.clientY-orbitLast[1]);orbitN=o.n;orbitUp=o.up;orbitLast=[e.clientX,e.clientY]});
 for(const event of ['pointerup','pointercancel','lostpointercapture'])renderer.domElement.addEventListener(event,e=>{if(e.pointerId===orbitPointer){orbitPointer=null;orbitLast=null}});
 renderer.domElement.addEventListener('wheel',e=>{if(globe){e.preventDefault();orbitZoom=clamp(orbitZoom*Math.exp(e.deltaY*.001),1.25,5)}},{passive:false});
-function cameraUpdate(){const r=visibleRadius(radial.toArray())??surface(radial.toArray());if(globe){camera.position.copy(vec(orbitN)).multiplyScalar(R*orbitZoom);camera.up.copy(vec(orbitUp));camera.lookAt(0,0,0)}else{camera.position.copy(radial).multiplyScalar(physicsMode&&!stress&&!route&&body?body.r+PHYS.eye:Math.max(r,R)+1.72);camera.up.copy(radial);const b=cameraBasis(radial.toArray(),forward.toArray(),pitch);camera.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(vec(b.right),vec(b.up),vec(b.back)))}const face=faceUV(radial.toArray()).face;if(prevFace&&face!==prevFace)crossings++;prevFace=face;$('hud').textContent='Kubeflate: '+face+' | Terrengkote: '+(r-R).toFixed(2)+' m\nPlanet: R='+R.toFixed(2)+' m | Kantkryssinger: '+crossings+'\nTilbakelagt (nominell): '+travel.toFixed(1)+' m';$('reticle').style.display=globe?'none':'block';if(performance.now()-lastHud>250){lastHud=performance.now();physicalHUD();if(!isDeveloper()&&body){const p=faceMeters(body.n);$('gamePosition').textContent=p.face+' · X '+p.x.toFixed(1)+' m · Z '+p.z.toFixed(1)+' m · kote '+(body.r-R).toFixed(1)+' m';$('gameMotion').textContent=(body.grounded?'På bakken':'I luften')+' · '+magnitude(body.v).toFixed(1)+' m/s'}const a=runtimeStats();$('perf').textContent='FPS '+a.fps.toFixed(0)+' | '+a.frameMs.toFixed(1)+' ms | Chunks '+a.activeChunks+' / kø '+a.pendingChunks+'\nLOD 0/1/2/3: '+a.lod.join(' / ')+'\nTerrengtriangler: '+a.terrainTriangles+' | GPU: '+a.gpuGeometries+' | Draw calls: '+a.drawCalls+'\nGenerering snitt/maks: '+a.avgGenerationMs.toFixed(2)+' / '+a.maxGenMs.toFixed(2)+' ms | Frigjort: '+a.disposed+' | Blokkerte: '+a.blockedMoves}}
+function cameraUpdate(){const r=visibleRadius(radial.toArray())??surface(radial.toArray());if(globe){camera.position.copy(vec(orbitN)).multiplyScalar(R*orbitZoom);camera.up.copy(vec(orbitUp));camera.lookAt(0,0,0)}else{camera.position.copy(radial).multiplyScalar(physicsMode&&!stress&&!route&&body?body.r+PHYS.eye:Math.max(r,R)+1.72);camera.up.copy(radial);const b=cameraBasis(radial.toArray(),forward.toArray(),pitch);camera.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(vec(b.right),vec(b.up),vec(b.back)))}const face=faceUV(radial.toArray()).face;if(prevFace&&face!==prevFace)crossings++;prevFace=face;$('hud').textContent='Kubeflate: '+face+' | Terrengkote: '+(r-R).toFixed(2)+' m\nPlanet: R='+R.toFixed(2)+' m | Kantkryssinger: '+crossings+'\nTilbakelagt (nominell): '+travel.toFixed(1)+' m';$('reticle').style.display=globe?'none':'block';if(performance.now()-lastHud>250){lastHud=performance.now();physicalHUD();if(!isDeveloper()&&body){const p=faceMeters(body.n);$('gamePosition').textContent=p.face+' · X '+p.x.toFixed(1)+' m · Z '+p.z.toFixed(1)+' m · kote '+(body.r-R).toFixed(1)+' m';$('gameMotion').textContent=(body.grounded?'På bakken':'I luften')+' · '+magnitude(body.v).toFixed(1)+' m/s'}const a=runtimeStats();$('perf').textContent='FPS '+a.fps.toFixed(0)+' | '+a.frameMs.toFixed(1)+' ms | Chunks '+a.activeChunks+' / kø '+a.pendingChunks+'\nLOD 0/1/2/3: '+a.lod.join(' / ')+'\nQuadtree-blad: '+a.hierarchyLeaves+' | 64 m: '+a.leafDepths[6]+'\nTerrengtriangler: '+a.terrainTriangles+' | GPU: '+a.gpuGeometries+' | Draw calls: '+a.drawCalls+'\nGenerering snitt/maks: '+a.avgGenerationMs.toFixed(2)+' / '+a.maxGenMs.toFixed(2)+' ms | Frigjort: '+a.disposed+' | Blokkerte: '+a.blockedMoves}}
 function test(){if(!isDeveloper()||stress||physRun){$('status').textContent='Stopp aktiv test først';return report}report=streamingAudit();report.runtime=runtimeStats();$('status').textContent=(report.ok?'BESTÅTT':'FEIL')+' · '+report.lodPairs+' LOD-par · '+report.openEdges+' åpne kanter · '+report.errorCount+' avvik';console.log(report);return report}
 function reportText(){if(!report&&!stress&&!physRun&&isDeveloper())test();return JSON.stringify({...report,buildRevision:GAME_REV,integration:integrationAudit(),runtime:runtimeStats()},null,2)}
 function download(){const url=URL.createObjectURL(new Blob([reportText()],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='afterfall-E4A322A2-streaming.json';document.body.appendChild(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(url)},120000)}
@@ -839,7 +999,7 @@ window.addEventListener('keydown',e=>{if(e.target.matches('select,input,textarea
 window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));window.addEventListener('blur',()=>keys.clear());renderer.domElement.addEventListener('click',()=>{if(stress||physRun||globe)return;document.activeElement?.blur();try{const p=renderer.domElement.requestPointerLock();p?.catch?.(()=>{})}catch{}});
 document.addEventListener('mousemove',e=>{if(!globe&&!stress&&!physRun&&document.pointerLockElement===renderer.domElement){recordRaw(e);if(pointerFirst){pointerFirst=false;return}yaw(-e.movementX*.002);pitch=clamp(pitch-e.movementY*.002,-1.5,1.5)}});
 window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
-window.AFTERFALL_CUBE_DIAGNOSTICS=Object.freeze({runIntegrationTest:developerOnly(integrationAudit),runOrbitTest:developerOnly(orbitAudit),runTerrainTest:developerOnly(test),runStreamingTest:developerOnly(test),runPhysicsTest:developerOnly(runPhysicsAudit),getPhysicsState:()=>body?bodySnapshot(body):null,getPhysicsReport:()=>JSON.parse(physicsJSON()),startPhysicsStress:developerOnly(beginPhysicalRun),stopPhysicsStress:developerOnly(finishPhysicalRun),runCameraTest:orientationSelfTest,getCameraDiagnostics:()=>JSON.parse(JSON.stringify(manualCamera)),resetCameraDiagnostics:developerOnly(()=>{manualCamera=newCameraRecord();resetMonitor()}),startStressTest:developerOnly(beginStress),stopStressTest:developerOnly(finishStress),getStressReport:()=>JSON.parse(stressText()),getRuntimeStats:runtimeStats,getReport:()=>JSON.parse(reportText()),getTerrainHeight:d=>height(unit(d)),getHydrologyTopology:()=>({kind:topo.kind,nodes:topo.nodeCount,seaLevel:0,outerBoundary:false}),getPlayer:()=>({face:faceUV(radial.toArray()).face,direction:radial.toArray(),crossings,elevation:(visibleRadius(radial.toArray())??surface(radial.toArray()))-R}),jumpToEdge:developerOnly(key=>{$('edge').value=key;jump()}),crossEdge:developerOnly(key=>{$('edge').value=key;traverse()})});
+window.AFTERFALL_CUBE_DIAGNOSTICS=Object.freeze({runIntegrationTest:developerOnly(integrationAudit),runOrbitTest:developerOnly(orbitAudit),runHierarchyTest:developerOnly(hierarchyAudit),runTerrainTest:developerOnly(test),runStreamingTest:developerOnly(test),runPhysicsTest:developerOnly(runPhysicsAudit),getPhysicsState:()=>body?bodySnapshot(body):null,getPhysicsReport:()=>JSON.parse(physicsJSON()),startPhysicsStress:developerOnly(beginPhysicalRun),stopPhysicsStress:developerOnly(finishPhysicalRun),runCameraTest:orientationSelfTest,getCameraDiagnostics:()=>JSON.parse(JSON.stringify(manualCamera)),resetCameraDiagnostics:developerOnly(()=>{manualCamera=newCameraRecord();resetMonitor()}),startStressTest:developerOnly(beginStress),stopStressTest:developerOnly(finishStress),getStressReport:()=>JSON.parse(stressText()),getRuntimeStats:runtimeStats,getReport:()=>JSON.parse(reportText()),getTerrainHeight:d=>height(unit(d)),getHydrologyTopology:()=>({kind:topo.kind,nodes:topo.nodeCount,seaLevel:0,outerBoundary:false}),getPlayer:()=>({face:faceUV(radial.toArray()).face,direction:radial.toArray(),crossings,elevation:(visibleRadius(radial.toArray())??surface(radial.toArray()))-R}),jumpToEdge:developerOnly(key=>{$('edge').value=key;jump()}),crossEdge:developerOnly(key=>{$('edge').value=key;traverse()})});
 jump();const startSpawn=chooseDrySpawn(activeSupport);radial.copy(vec(startSpawn.d));forward.copy(vec(tangentAt(Math.abs(startSpawn.d[1])<.9?[0,1,0]:[1,0,0],startSpawn.d)));project();resetBody();replan(startSpawn.d);prevFace=faceUV(startSpawn.d).face;resetMonitor();
 sessions=createSessionStore(sessionSnapshot());appMode='game';refreshModeUI();window.AFTERFALL_ENGINE=Object.freeze({revision:GAME_REV,getWorldInfo:worldInfo,getMode:()=>appMode,setMode:switchAppMode,getPlayerState:()=>body?cloneSession(bodySnapshot(body)):null,getFaceCoordinates:()=>faceMeters(radial.toArray()),faceMetersToDirection:directionFromMeters,getTerrainHeight:d=>height(unit(d)),getRenderedElevation:d=>{const r=visibleRadius(unit(d));return r===null?null:r-R},getSessionSnapshot:()=>cloneSession(sessionSnapshot())});$('status').textContent='Klar. Utviklermodus åpner alle tidligere tester.';$('loading').hidden=true;let last=performance.now();
 renderer.setAnimationLoop(now=>{const raw=Math.max(0,now-last),dt=raw>1000?0:Math.min(.05,raw/1000);last=now;frameMs=frameMs?frameMs*.95+raw*.05:raw;fps=frameMs>0?1000/frameMs:0;
@@ -847,7 +1007,7 @@ if(document.hidden){if(stress)stress.hiddenFrames++;return}
 if(raw>1000){physAcc=0;resetMonitor();if(physRun)physicalRunFrame(raw);return}
 if(stress)advanceStress(dt,raw);
 else if(route){const old=radial.clone();route.t=Math.min(1,route.t+dt/2.8);const next=route.from.clone().lerp(route.to,route.t).normalize();if(!commitDirection(next.toArray()))route.t=Math.max(0,route.t-dt/2.8);travel+=old.angleTo(radial)*R;if(route.t===1){route=null;if(physicsMode)resetBody();resetMonitor();$('status').textContent='Kant krysset: '+faceUV(radial.toArray()).face}}
-else if(!globe){if(keys.has('arrowleft'))yaw(dt*1.6);if(keys.has('arrowright'))yaw(-dt*1.6);if(keys.has('arrowup'))pitch=clamp(pitch+dt,-1.5,1.5);if(keys.has('arrowdown'))pitch=clamp(pitch-dt,-1.5,1.5);const right=forward.clone().cross(radial).normalize(),dir=new THREE.Vector3();if(keys.has('w'))dir.add(forward);if(keys.has('s'))dir.sub(forward);if(keys.has('d'))dir.add(right);if(keys.has('a'))dir.sub(right);if(physicsMode&&!globe)physicsFrame(dt,dir,keys.has('shift'));else if(dir.lengthSq()>0){move(dir.normalize(),dt*(globe?220:keys.has('shift')?90:7));if(physicsMode)resetBody()}}
+else if(!globe){if(keys.has('arrowleft'))yaw(dt*1.6);if(keys.has('arrowright'))yaw(-dt*1.6);if(keys.has('arrowup'))pitch=clamp(pitch+dt,-1.5,1.5);if(keys.has('arrowdown'))pitch=clamp(pitch-dt,-1.5,1.5);const right=forward.clone().cross(radial).normalize(),dir=new THREE.Vector3();if(keys.has('w'))dir.add(forward);if(keys.has('s'))dir.sub(forward);if(keys.has('d'))dir.add(right);if(keys.has('a'))dir.sub(right);if(physicsMode&&!globe)physicsFrame(dt,dir,keys.has('shift'));else if(dir.lengthSq()>0){move(dir.normalize(),dt*(globe?220:keys.has('shift')?90*R/1024:7*R/1024));if(physicsMode)resetBody()}}
 if(now-lastPlan>180){lastPlan=now;replan(radial.toArray())}processQueue(radial.toArray());cameraUpdate();recordCamera();updateDebug();renderer.render(scene,camera);if(physRun)physicalRunFrame(raw);metrics.peakGeometries=Math.max(metrics.peakGeometries,renderer.info.memory.geometries);if(stress){checkLiveStress();stressHUD();if(stress.finishPending)finishStress('completed')}});
 }catch(e){$('loading').hidden=true;$('error').textContent=String(e);console.error(e)}
 </script></body></html>
