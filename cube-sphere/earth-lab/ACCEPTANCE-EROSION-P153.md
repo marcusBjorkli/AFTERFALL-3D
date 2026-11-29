@@ -140,3 +140,30 @@ hydrologi.
 - **Sikkerhet:** Planetarisk grov Q ble **ikke injisert** i lokale
   klimatisk genererte 2km-kilder. Planetens fysiske terreng,
   havnivå og spillkollisjon er uendret.
+
+## Direkte Windows ADM-verifikasjon (WPF/WebView2)
+
+- Oppdatert og publisert `AFTERFALL.Manager.exe` er startet lokalt
+  med `afterfall.erosion-p153.project.json` og korrekt egen testgren.
+- Faktisk Windows UI Automation valgte **Spillstasjon → Reise →
+  «P1.5.3 · Globalt innløpsreferansefelt»**, trykket knappen,
+  ventet på den innebygde ES Worker og leste tilbake
+  WPF-teksten fra grensesnittet.
+- WPF rapporterte:
+  **2 H.5.1-kryssende kanter inn, 1 ut** av 256km regionen,
+  **2 geodetisk matchede 2km landporter og 0 uten landmatch**.
+- Eksisterende lokal H.5.2-kjede rapporterte **95** 256→128km
+  innløp med månedsbudsjettavvik **8,79 × 10⁻¹⁶**.
+- Global H.5.1-audit ble vist som **96** regioner,
+  **505** grensekryssinger og **131** Cube-Sphere-kryssinger.
+- Regional ErosionGenerator viste **2355** mottakerstyrte
+  kandidatkanaler og maks **10,7 m** foreslått nedskjæring.
+- Den viktige advarselen **«Global H.5.1/Q er knyttet til
+  kandidatporter, men ikke til lokal avrenning: risiko for
+  dobbeltelling. Ingen permanent graving.»** var synlig.
+- **P1.5.3 WPF WEBVIEW2 GLOBAL INLET PASS**.
+
+P1.5.3 er implementert og testet i **isolert feature-gren**, ikke
+flettet inn i `main`. Dette trinnet er en *verifisert
+geodetisk grensekandidatmodell*, ikke ferdig globalt 250m
+vannløp-/erosjonssystem.
