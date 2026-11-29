@@ -54,16 +54,27 @@ const assert=require('node:assert/strict');
   assert.equal(regional.actualWaterMeshes,false);
   assert.ok(regional.totalDrainedLinks>0);
   const coupled=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getCoupledHydrologySummary());
-  assert.ok(coupled?.regions===4,'global-to-regional watershed pilot not generated');
+  assert.ok(coupled?.regions===16,'I4 must use 4 x 4 shared 8km regions');
+  assert.equal(coupled.sharedGridNodes,129*129);
   assert.equal(coupled.boundariesMatchedWithinCluster,true);
   assert.equal(coupled.internalSeamTerminals,0);
   assert.ok(coupled.catchmentMassRelativeError<1e-12);
   assert.equal(coupled.outletPolicy,'open-boundary');
   assert.equal(coupled.routingMode,'steepest-filled');
-  assert.equal(coupled.exteriorTerminals,256);
+  assert.equal(coupled.exteriorTerminals,512);
+  assert.ok(coupled.rawStreamCandidates>500,
+    'The 32km DEM should show additional upstream-contributing candidates');
   assert.equal(coupled.mappedRiverReaches,0,
-    'Low-relief actual terrain must not invent channels at raster corners');
+    'Do not depict unvalidated boundary sheet runoff as channels');
   assert.equal(coupled.crossRegionReaches,0);
+  const connectivity=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getWatershedConnectivity());
+  assert.equal(connectivity.clusterCount,4);
+  assert.equal(connectivity.regionCount,16);
+  assert.equal(connectivity.adjacentClustersMatched,true);
+  assert.ok(connectivity.crossClusterRunoffLinks>0);
+  assert.equal(connectivity.interiorClusterBoundaryTerminals,0);
+  assert.equal(connectivity.conservingClusterAreaKm2,1024);
+  assert.equal(connectivity.externalIncomingRunoffKnown,false);
   assert.equal(coupled.regionalRiverbedMeshes,false);
   await page.locator('#coupled').click();
   assert.equal(await page.locator('#coupled').textContent(),'Skjul regionalt nett');
@@ -71,8 +82,8 @@ const assert=require('node:assert/strict');
   await page.locator('#coupled').click();
   assert.equal(await page.locator('#coupled').textContent(),'Koblede regioner');
 
-  // I3 removes false edge rivers; the zero-river baseline is intentional.
-  // Map must show sheet runoff, contours and region seams without changing physics.
+  // I4 extends a 16km patch to a 4-cluster 32km shared parent. Check
+  // actual cross-cluster transport, probes and preserved player physics.
   const playerBeforeInspect=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getPlayer());
   await page.locator('#inspect').click();
   await page.waitForFunction(()=>window.AFTERFALL_EARTH_LAB
@@ -88,8 +99,14 @@ const assert=require('node:assert/strict');
   assert.equal(inspection.physicalWaterMeshes,false);
   assert.equal(inspection.guideGeometry.drapedSegments,0);
   assert.equal(inspection.guideGeometry.arrows,0);
-  assert.equal(inspection.mapSummary.maxInteriorContributingAreaKm2<4,true);
-  assert.match(await page.locator('#mapStats').textContent(),/Ingen klassifiserte elver/);
+  assert.ok(inspection.mapSummary.rawStreamCandidates>500);
+  assert.ok(inspection.mapSummary.maxInteriorContributingAreaKm2>4);
+  assert.equal(inspection.mapSummary.spanMeters,32000);
+  assert.equal(inspection.watershedConnectivity.clusterCount,4);
+  assert.ok(inspection.watershedConnectivity.crossClusterRunoffLinks>0);
+  assert.equal(inspection.watershedConnectivity.crossClusterSelectedReaches,0);
+  assert.match(await page.locator('#mapStats').textContent(),/4 klynger/);
+  assert.match(await page.locator('#mapStats').textContent(),/Ingen validerte elver/);
   assert.ok(inspection.guideGeometry.boundaryTriangles>100);
   assert.ok(Number.isFinite(inspection.guideBuildMs));
   assert.equal(await page.locator('#inspect').getAttribute('aria-pressed'),'true');
@@ -105,14 +122,17 @@ const assert=require('node:assert/strict');
   const moved=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getInspectionDiagnostics());
   assert.ok(Math.hypot(moved.x-inspection.x,moved.z-inspection.z)>1,
     'aerial WASD panning did not move the inspection center');
-  assert.ok(moved.x<=6900&&moved.x>=-6900&&moved.z<=6900&&moved.z>=-6900);
+  assert.ok(moved.x<=14800&&moved.x>=-14800&&moved.z<=14800&&moved.z>=-14800);
   assert.deepEqual(await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getPlayer()),
     playerBeforeInspect,'inspecting must never mutate actual player position');
   await page.locator('#inspectReset').click();
   const reset=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getInspectionDiagnostics());
   assert.ok(Math.abs(reset.x-playerBeforeInspect.x)<1e-8);
   assert.ok(Math.abs(reset.z-playerBeforeInspect.z)<1e-8);
-  await page.screenshot({path:'diagnostic-output/earth-hydrology-topography-i3.png'});
+  await page.screenshot({path:'diagnostic-output/earth-watershed-supercluster-i4.png'});
+  await page.locator('#mapLayerControls input[data-layer="clusterTransfers"]').uncheck();
+  assert.equal((await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getInspectionDiagnostics())).mapLayers.clusterTransfers,false);
+  await page.locator('#mapLayerControls input[data-layer="clusterTransfers"]').check();
   await page.locator('#mapLayerControls input[data-layer="accumulation"]').uncheck();
   assert.equal((await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getInspectionDiagnostics())).mapLayers.accumulation,false);
   await page.locator('#mapLayerControls input[data-layer="accumulation"]').check();

@@ -10,6 +10,7 @@ import {buildRegionalHydrology,summarizeRegionalHydrology} from './regional-hydr
 import {buildCoupledRegionalHydrology,summarizeCoupling,COUPLING_REV} from './coupled-hydrology.mjs';
 import {INSPECTION_REV,buildHydrologyInspectionGeometry,panInspection,zoomInspection} from './hydrology-inspector.mjs';
 import {HYDRO_MAP_REV,DEFAULT_MAP_LAYERS,buildHydrologyAnalysisMap,getHydrologyMapNode,mapLayout,renderHydrologyAnalysisMap} from './hydrology-analysis-map.mjs';
+import {WATERSHED_SUPERCLUSTER_REV,buildWatershedSupercluster} from './watershed-supercluster.mjs';
 
 const $=id=>document.getElementById(id);
 const boot=window.AFTERFALL_LOADING;
@@ -24,7 +25,9 @@ let built=0,disposed=0,maxBuildMs=0,pendingCollision=0,bootReady=false,diagnosti
 const moveDebug={keydown:0,updates:0,blockedSlope:0,blockedUnloaded:0,lastIncline:null,lastInput:null};
 let hydro=null,hydroOverlay=null,hydroShown=false,regionalHydro=null;
 let coupled=null,coupledOverlay=null,coupledShown=false,guideStats=null,guideBuildMs=0;
+let watershedConnectivity=null;
 let hydroMapData=null,hydroMapSelected=null,lastMapRender=0,hydroMapLayout=null;
+let lastMapSignature='';
 const hydroMapLayers={...DEFAULT_MAP_LAYERS};
 const inspector={active:false,x:0,z:0,yaw:0,tilt:1.17,altitude:1400,
   wasCoupledShown:false,drag:null,renderedFrames:0,mapView:false};
@@ -178,7 +181,8 @@ function updateInspectionCamera(dt){
   if(keys.has('w')||keys.has('arrowup'))mz++;
   if(keys.has('s')||keys.has('arrowdown'))mz--;
   const next=panInspection(inspector,inspector.yaw,mx,mz,inspector.altitude,dt,
-    {fast:keys.has('shift')||runTouch});
+    {fast:keys.has('shift')||runTouch,
+      maxOffsetMeters:watershedConnectivity?.parentSpanMeters/2-1200||6900});
   inspector.x=next.x;inspector.z=next.z;
   if(keys.has('q'))inspector.altitude=zoomInspection(inspector.altitude,-dt*2.6);
   if(keys.has('e'))inspector.altitude=zoomInspection(inspector.altitude,dt*2.6);
@@ -198,7 +202,8 @@ function updateInspectionCamera(dt){
       '\nUtsnitt X / Z: '+inspector.x.toFixed(0)+' / '+inspector.z.toFixed(0)+' m'+
       '\nElvesegmenter: '+(guideStats?.drapedSegments??0)+
       ' · Piler: '+(guideStats?.arrows??0)+
-      '\nOvergangsløp: '+(coupled?.summary.crossRegionReaches??0)+
+      '\nRegionpasseringer: '+(coupled?.summary.crossRegionReaches??0)+
+      ' · Klyngepasseringer: '+(watershedConnectivity?.summary.crossClusterRunoffLinks??0)+
       ' · Generering: '+guideBuildMs.toFixed(0)+' ms'+
       ((coupled?.riverEdges.length??0)===0?'\nÅpne grenser: ingen klassifiserte elver her – kun avrenning.':'');
   }
@@ -284,7 +289,7 @@ function clearCoupledOverlay(){
     }
     scene.remove(coupledOverlay);
   }
-  coupledOverlay=null;coupled=null;coupledShown=false;
+  coupledOverlay=null;coupled=null;coupledShown=false;watershedConnectivity=null;
   hydroMapData=null;hydroMapSelected=null;
   $('coupled').textContent='Koblede regioner';
 }
@@ -294,16 +299,18 @@ function ensureCoupledModel(){
     tributaryCells:20,mainstemCells:60
   });
   if(!coupled){
-    coupled=buildCoupledRegionalHydrology(hydro,{
+    // I4: One seamless 32x32 km watershed parent over four adjacent
+    // 16x16 km clusters (16 regional 8km patches). Receivers and
+    // accumulation cross all internal borders within this parent domain.
+    // Beyond 32km the external runoff input is still unknown.
+    const result=buildWatershedSupercluster(hydro,{
       anchorDirection:directionFromTangent(frame,player.x,player.z),
-      // I3: terrain-steepest routing with every exterior edge OPEN.
-      // Prevents the I2 three-port artificial border/corner channels.
-      // An open-domain lowland may contain no qualifying river, honestly.
       regionSizeMeters:8000,cellMeters:250,
-      outletPolicy:'open-boundary',routingMode:'steepest-filled',
       minStreamLandCells:64,minStreamCatchmentKm2:4,
       tributaryCells:256,mainstemCells:640
     });
+    coupled=result.model;
+    watershedConnectivity=result.connectivity;
   }
   return coupled;
 }
@@ -359,14 +366,16 @@ function setInspectionMapView(enabled){
   $('mapProbe').hidden=!inspector.mapView;
   $('mapCaveat').hidden=!inspector.mapView;
   if(inspector.mapView){
-    if(!hydroMapData)hydroMapData=buildHydrologyAnalysisMap(ensureCoupledModel());
+    if(!hydroMapData)hydroMapData=buildHydrologyAnalysisMap(ensureCoupledModel(),{connectivity:watershedConnectivity});
     renderInspectionMap();
   }else if(inspector.active)planTiles();
 }
 function renderInspectionMap(){
   if(!inspector.active||!inspector.mapView)return;
-  if(!hydroMapData)hydroMapData=buildHydrologyAnalysisMap(ensureCoupledModel());
+  if(!hydroMapData)hydroMapData=buildHydrologyAnalysisMap(ensureCoupledModel(),{connectivity:watershedConnectivity});
   const canvas=$('hydroMap'),w=window.innerWidth,h=window.innerHeight;
+  lastMapSignature=inspector.x.toFixed(2)+'|'+inspector.z.toFixed(2)+'|'+inspector.altitude.toFixed(2);
+  lastMapRender=performance.now();
   const dpr=Math.min(1.75,window.devicePixelRatio||1);
   if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){
     canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
@@ -380,10 +389,16 @@ function renderInspectionMap(){
   $('mapStats').textContent=
     'Terrengkote: '+s.minElevationMeters.toFixed(1)+'–'+s.maxElevationMeters.toFixed(1)+' m'+
     ' · relieff: '+s.reliefMeters.toFixed(1)+' m'+
+    (s.supercluster?'\n4 klynger × 16 km · samlet 32 × 32 km · 16 regioner'+
+      '\nKlyngepasseringer: '+s.supercluster.crossClusterRunoffLinks+
+      ' avrenningslenker · '+s.supercluster.crossClusterSelectedReaches+
+      ' klassifiserte elvelenker'+
+      '\nGlobalt foreldrebasseng: kandidat, IKKE bekreftet vannføring.':'')+
     '\nRutenett: '+s.cellMeters+' m · '+s.mappedReaches+
     ' løp · '+s.basins+' åpne utløpsfelt'+
     '\nMaks tilrenning i indre område: '+s.maxInteriorContributingAreaKm2.toFixed(2)+' km²'+
-    (s.mappedReaches===0?'\nIngen klassifiserte elver ved 4 km² terskel – IKKE legg til kunstige randløp.':'')+
+    (s.mappedReaches===0?'\nIngen validerte elver: '+s.rawStreamCandidates+
+      ' arealkandidater mangler tverrdal (min. '+s.minValleyDepthMeters.toFixed(1)+' m).':'')+
     '\nHøydefarger er normalisert innen lokal høydeforskjell – ikke fysisk overhøyde.';
 }
 function setInspection(flag){
@@ -454,6 +469,8 @@ function inspectionStatus(){
     playerFrozenWhenInspecting:true,
     mapView:inspector.mapView,
     mapSummary:hydroMapData?.summary??null,
+    watershedSuperclusterRevision:WATERSHED_SUPERCLUSTER_REV,
+    watershedConnectivity:watershedConnectivity?.summary??null,
     mapLayers:{...hydroMapLayers},
     mapRevision:HYDRO_MAP_REV,
     physicalWaterMeshes:false
@@ -559,8 +576,9 @@ function initInput(){
     const dx=e.clientX-mapDrag.sx,dy=e.clientY-mapDrag.sy;
     if(Math.hypot(dx,dy)>5)mapDrag.moved=true;
     if(!mapDrag.moved)return;
-    inspector.x=THREE.MathUtils.clamp(mapDrag.startX-dx/hydroMapLayout.scale,-6900,6900);
-    inspector.z=THREE.MathUtils.clamp(mapDrag.startZ+dy/hydroMapLayout.scale,-6900,6900);
+    const limit=hydroMapData?.half-1200||6900;
+    inspector.x=THREE.MathUtils.clamp(mapDrag.startX-dx/hydroMapLayout.scale,-limit,limit);
+    inspector.z=THREE.MathUtils.clamp(mapDrag.startZ+dy/hydroMapLayout.scale,-limit,limit);
     renderInspectionMap();e.preventDefault();
   });
   mapCanvas.addEventListener('pointerup',e=>{
@@ -571,7 +589,8 @@ function initInput(){
       if(node.withinMap){
         hydroMapSelected=node;
         const cell=ensureCoupledModel().nodes[node.id];
-        $('mapProbe').textContent='Valgt punkt '+node.id+
+        const clusterNo=node.x<0?(node.z<0?0:2):(node.z<0?1:3);
+        $('mapProbe').textContent='Klynge K'+clusterNo+' · punkt '+node.id+
           ' · kote '+node.elevationMeters.toFixed(2)+' m'+
           ' · nedbørfelt '+(ensureCoupledModel().landAreaM2[node.id]/1e6).toFixed(2)+' km²'+
           ' · utløpsnode '+node.outletNodeId+
@@ -607,7 +626,8 @@ function initInput(){
     const summary=summarizeCoupling(ensureCoupledModel());
     $('report').textContent=JSON.stringify({
       coupledHydrology:summary,
-      warning:'Fargede linjer er geografisk diagnostikk, IKKE fysiske elver.'
+      watershedConnectivity:watershedConnectivity?.summary??null,
+      warning:'Klyngeoverføringer er akkumulerte arealer, IKKE vannføring. Utenfor 32 km ukjent.'
     },null,2);
   };
   $('hydro').onclick=()=>{
@@ -645,7 +665,11 @@ function animate(t){
       globeCamera.position.set(Math.sin(globeRot)*globeZoom,2.2,Math.cos(globeRot)*globeZoom);
       globeCamera.lookAt(0,0,0);renderer.render(globeScene,globeCamera);
     }else if(inspector.active&&inspector.mapView){
-      if(t-lastMapRender>110){lastMapRender=t;renderInspectionMap()}
+      // A 32km 250m diagnostic canvas is expensive. Paint on actual map
+      // changes, not indefinitely every 110ms while the mouse is idle.
+      const signature=inspector.x.toFixed(2)+'|'+inspector.z.toFixed(2)+'|'+inspector.altitude.toFixed(2);
+      if(signature!==lastMapSignature&&performance.now()-lastMapRender>140)
+        renderInspectionMap();
     }else renderer.render(scene,inspector.active?inspectionCamera:camera);
     if(t-lastHUD>400){
       lastHUD=t;
@@ -702,6 +726,7 @@ try{
     }:null,
     getRegionalHydrologySummary:()=>regionalHydro?summarizeRegionalHydrology(regionalHydro):null,
     getCoupledHydrologySummary:()=>coupled?summarizeCoupling(coupled):null,
+    getWatershedConnectivity:()=>watershedConnectivity?.summary??null,
     getInspectionDiagnostics:inspectionStatus,
     getHydrologyBasins:()=>hydro?hydro.drainage.lakeBasins.map(b=>({
       id:b.id,classification:b.classification,areaKm2:b.areaKm2,

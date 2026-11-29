@@ -40,6 +40,8 @@ jobs:
         run: node --test cube-sphere/earth-lab/hydrology-analysis-map.test.mjs
       - name: I3 open-boundary slope routing and synthetic valley regression
         run: node --test cube-sphere/earth-lab/hydrology-natural-drainage.test.mjs
+      - name: I4 four hydrological clusters, shared seams, upstream transfers and synthetic valley
+        run: node --test cube-sphere/earth-lab/watershed-supercluster.test.mjs
       - name: Windows-safe ES module HTTP server tests
         run: node --test scripts/earth-lab-server.test.cjs
 
