@@ -529,18 +529,19 @@ function animate(t){
   const raw=t-lastFrame,last=performance.now(),dt=raw>1000?0:Math.min(.05,Math.max(0,raw/1000));lastFrame=t;
   fps=fps*.92+(raw>0?1000/raw:.0)*.08;
   if(!document.hidden){
-    if(!globe&&bootReady)updatePlayer(dt);
+    if(!globe&&!inspector.active&&bootReady)updatePlayer(dt);
     if(performance.now()-lastReplan>220){lastReplan=performance.now();planTiles()}
-    processQueue();updateCamera();
+    processQueue();
+    if(inspector.active)updateInspectionCamera(dt);else updateCamera();
     if(globe){
       globeMesh.rotation.y+=dt*.09;
       globeCamera.position.set(Math.sin(globeRot)*globeZoom,2.2,Math.cos(globeRot)*globeZoom);
       globeCamera.lookAt(0,0,0);renderer.render(globeScene,globeCamera);
-    }else renderer.render(scene,camera);
+    }else renderer.render(scene,inspector.active?inspectionCamera:camera);
     if(t-lastHUD>400){
       lastHUD=t;
       const q=directionFromTangent(frame,player.x,player.z),s=terrainSample(q),g=findGround(player.x,player.z);
-      $('position').textContent=(globe?'Globus':'Spiller')+' · kote '+s.heightMeters.toFixed(1)+' m · '+s.relief;
+      $('position').textContent=(globe?'Globus':inspector.active?'Inspeksjon':'Spiller')+' · kote '+s.heightMeters.toFixed(1)+' m · '+s.relief;
       $('metrics').textContent='Fysisk R: '+(R/1000).toLocaleString('nb-NO')+' km | seed '+EARTH_SEED+
         '\nFPS: '+fps.toFixed(0)+' | aktive tiles: '+active.size+' | i kø: '+queue.length+
         '\nLokale 64 m chunks: '+[...active.values()].filter(x=>x.data.tile.size===CHUNK_METERS).length+
@@ -564,10 +565,11 @@ try{
   renderer.setSize(innerWidth,innerHeight);
   renderer.outputColorSpace=THREE.SRGBColorSpace;
   document.body.insertBefore(renderer.domElement,document.body.firstChild);
-  scene=new THREE.Scene();scene.background=fogColor;scene.fog=new THREE.FogExp2(fogColor,.00020);
+  scene=new THREE.Scene();scene.background=fogColor;scene.fog=new THREE.FogExp2(fogColor,.00020);defaultFog=scene.fog;
   const ambient=new THREE.HemisphereLight(0xe4f4ff,0x72805c,2.0);scene.add(ambient);
   const sun=new THREE.DirectionalLight(0xfff1cc,2.5);sun.position.set(-2000,4000,1400);scene.add(sun);
   camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.08,35000);
+  inspectionCamera=new THREE.PerspectiveCamera(66,innerWidth/innerHeight,1,50000);
   globeScene=new THREE.Scene();globeScene.background=new THREE.Color(0x06101b);
   globeScene.add(new THREE.AmbientLight(0xffffff,.6));
   const lamp=new THREE.DirectionalLight(0xffffff,2);lamp.position.set(8,5,7);globeScene.add(lamp);
@@ -581,7 +583,8 @@ try{
   $('enter').onclick=()=>{$('start').hidden=true};
   window.addEventListener('resize',()=>{
     camera.aspect=innerWidth/innerHeight;globeCamera.aspect=camera.aspect;
-    camera.updateProjectionMatrix();globeCamera.updateProjectionMatrix();
+    inspectionCamera.aspect=camera.aspect;
+    camera.updateProjectionMatrix();globeCamera.updateProjectionMatrix();inspectionCamera.updateProjectionMatrix();
     renderer.setSize(innerWidth,innerHeight);
   });
   window.AFTERFALL_EARTH_LAB=Object.freeze({
@@ -590,6 +593,7 @@ try{
     }:null,
     getRegionalHydrologySummary:()=>regionalHydro?summarizeRegionalHydrology(regionalHydro):null,
     getCoupledHydrologySummary:()=>coupled?summarizeCoupling(coupled):null,
+    getInspectionDiagnostics:inspectionStatus,
     getHydrologyBasins:()=>hydro?hydro.drainage.lakeBasins.map(b=>({
       id:b.id,classification:b.classification,areaKm2:b.areaKm2,
       waterLevelMeters:b.waterLevelMeters,maxDepthMeters:b.maxDepthMeters,
@@ -606,7 +610,7 @@ try{
       }));
       return {x,z,candidates,ground:findGround(x,z),analytic:analyticGround(x,z)};
     },
-    revision:COUPLING_REV,planetFoundationRevision:EARTH_LAB_REV,profile,survey,runAudit:()=>({profile:profile(),survey:survey(2048),activeTiles:active.size,collisionReady:!!findGround(player.x,player.z)}),
+    revision:INSPECTION_REV,hydrologyCouplingRevision:COUPLING_REV,planetFoundationRevision:EARTH_LAB_REV,profile,survey,runAudit:()=>({profile:profile(),survey:survey(2048),activeTiles:active.size,collisionReady:!!findGround(player.x,player.z)}),
     getPlayer:()=>({direction:directionFromTangent(frame,player.x,player.z),x:player.x,z:player.z}),getStreaming:()=>({active:active.size,pending:queue.length,built,disposed,maxBuildMs,fps})
   });
 }catch(e){boot.fail(e,'ENGINE_INITIALIZATION');console.error(e)}
