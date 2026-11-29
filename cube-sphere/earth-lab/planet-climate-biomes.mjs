@@ -6,7 +6,7 @@
 import {R,terrainSample,climateContinentality,createTangentFrame} from './earth-model.mjs';
 
 export const CLIMATE_REVISION='A.3.9.1.3.4.3.B.1';
-export const BIOME_REVISION='A.3.9.1.3.4.3.B.2';
+export const BIOME_REVISION='A.3.9.1.3.4.3.B.2.1';
 export const AXIAL_TILT_DEGREES=23.44;
 const RAD=Math.PI/180,TAU=2*Math.PI;
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
@@ -74,20 +74,31 @@ export function classifyBiome({
   if(w<=0&&p>=160)return 'ice_sheet'; // Climate class, not an ice thickness.
   if(w<8)return p<190?'polar_desert':'tundra';
   if(elevationMeters>=2800&&t<6)return w<11?'alpine_tundra':'alpine';
+  // First-order ecologically motivated dryness: evaporative demand rises
+  // with warmth. This is NOT a Köppen climate observation or rainfall gauge.
+  const demand=clamp(400+36*Math.max(0,t+5),300,1900);
+  const dryness=p/demand;
   if(t< -6)return p<230?'polar_desert':w<15?'tundra':'boreal_forest';
-  if(t<3)return p<225?'cold_desert':p<410?'tundra':'boreal_forest';
+  if(t<3){
+    if(dryness<.22)return 'cold_desert';
+    if(w<13)return p<280?'polar_desert':'tundra';
+    return dryness<.44?'steppe':'boreal_forest';
+  }
   if(t<12){
-    if(p<190)return 'cold_desert';
-    if(p<480)return 'steppe';
-    return p>1200&&continentality<.55?'temperate_rainforest':'temperate_forest';
+    if(dryness<.24)return 'cold_desert';
+    if(dryness<.57)return 'steppe';
+    if(t<5&&w<19)return 'boreal_forest';
+    return p>1300&&continentality<.55?'temperate_rainforest':'temperate_forest';
   }
   if(t<20){
-    if(p<210)return 'hot_desert';
-    if(p<580)return 'grassland';
-    return p>1600?'temperate_rainforest':'temperate_forest';
+    if(dryness<.26)return w>=25?'hot_desert':'cold_desert';
+    if(dryness<.48)return 'steppe';
+    if(dryness<.72)return 'grassland';
+    return p>1550?'temperate_rainforest':'temperate_forest';
   }
-  if(p<280)return 'hot_desert';
-  if(p<800)return 'savanna';
+  if(dryness<.27)return 'hot_desert';
+  if(dryness<.48)return 'steppe';
+  if(dryness<.72)return 'savanna';
   if(p<1650)return 'tropical_seasonal_forest';
   return 'tropical_rainforest';
 }
@@ -118,10 +129,15 @@ export function climateSample(direction,{
   const land=h.land,elevationMeters=land?Math.max(0,h.heightMeters):0;
   const continentality=land?climateContinentality(d):0;
   const absLat=Math.abs(latitudeDeg);
-  const tempSea=28-0.50*absLat-5*gauss(absLat,65,20);
-  const cooling=land?.006*elevationMeters:0;
-  const meanAnnualTemperatureC=tempSea-cooling+
-    (land?(2.3*continentality-1.0):0);
+  // Calibrated meridional ocean temperature + continental daytime heating.
+  // Dry subtropical interiors are hotter than neighboring ocean at the
+  // same latitude; boreal/wet inland areas receive a smaller correction.
+  const tempSea=29-.425*absLat-2.2*gauss(absLat,78,17)-.20*Math.max(0,absLat-50);
+  const cooling=land?.0063*elevationMeters:0;
+  const subtropicalHeating=gauss(absLat,28,17);
+  const continentalHeating=land?
+    2.5*continentality+5.5*subtropicalHeating*(.35+.65*continentality):0;
+  const meanAnnualTemperatureC=tempSea-cooling+continentalHeating;
   const solarSeason=Math.sin(TAU*(dayOfYear-80)/DAY_PER_YEAR);
   const seasonalAmplitudeC=(land?8+20*continentality:5+9*absLat/90);
   // Sign (north/south) ensures opposite solstices. Smooth across equator.
@@ -131,10 +147,12 @@ export function climateSample(direction,{
   const winterMin=meanAnnualTemperatureC-seasonalAmplitudeC*Math.abs(Math.sin(latitudeDeg*RAD));
   const wind=globalWind(latitudeDeg);
   const latBand=absLat;
-  let p=290+1600*gauss(latBand,0,17)+900*gauss(latBand,54,14)-
-    435*gauss(latBand,29,12)-210*gauss(latBand,82,13);
-  // Inland drying and static, seed-independent broad moisture modulation.
-  p*=land?(1-.36*continentality):1.32;
+  // Broad first-order zones: equatorial convection, subtropical subsidence,
+  // midlatitude storm tracks and drier polar air. Not a solved atmosphere.
+  let p=260+2200*gauss(latBand,0,16)+930*gauss(latBand,50,13)-
+    450*gauss(latBand,28,9)-220*gauss(latBand,84,14);
+  // More persistent interior drying; no target biome quotas anywhere.
+  p*=land?(1-.42*continentality):1.32;
   p*=1+.24*stableClimateNoise(d);
   let orographicFactor=1;
   if(land&&orographic){
@@ -180,6 +198,31 @@ export function climateSample(direction,{
     physicallySimulatedDischarge:false
   };
 }
+// Soft climatic ecotones, not blended geometry: interpolate multiple nearby
+// possible biome classifications in (temperature, precipitation) phase space.
+// No forced biome area quotas and no arbitrary square-world boundaries.
+export function ecotoneRGB(climate){
+  if(!climate.land)return [0x2d/255,0x70/255,0x8d/255];
+  const centerT=climate.meanAnnualTemperatureC,
+    centerP=climate.annualPrecipitationMm;
+  const spreadP=Math.max(55,centerP*.11),spreadT=1.4;
+  const weights=[1,2,1],channels=[0,0,0];
+  let total=0;
+  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+    const biome=classifyBiome({
+      land:true,
+      meanAnnualTemperatureC:centerT+i*spreadT,
+      warmestMonthC:climate.warmestMonthC+i*spreadT,
+      annualPrecipitationMm:Math.max(0,centerP+j*spreadP),
+      elevationMeters:climate.elevationMeters,
+      continentality:climate.continentality
+    });
+    const hex=BIOME_PALETTE[biome],w=weights[i+1]*weights[j+1];
+    for(let k=0;k<3;k++)channels[k]+=w*parseInt(hex.slice(1+2*k,3+2*k),16)/255;
+    total+=w;
+  }
+  return channels.map(v=>v/total);
+}
 export function biomeRGB(climate,{
   mode='biome',seasonal=true
 }={}){
@@ -202,7 +245,7 @@ export function biomeRGB(climate,{
       const a=clamp(t.elevationMeters/4700,0,1);
       rgb=[blend(.21,.86,a),blend(.39,.91,a),blend(.19,.95,a)];
     }
-  }else rgb=hexToRGB(BIOME_PALETTE[t.biome]);
+  }else rgb=ecotoneRGB(t);
   if(seasonal&&mode==='biome'){
     // This is a COLOR PREVIEW only; actual snow/ice meshes come later.
     const a=t.land?Math.max(t.snowCoverFraction,t.permanentIceClimate?.92:0):

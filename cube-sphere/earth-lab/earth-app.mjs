@@ -502,7 +502,7 @@ function renderClimateBiomeInspection(ctx,w,h,map){
     .sort((a,b)=>b[1]-a[1]).slice(0,3)
     .map(([key,count])=>BIOME_NAMES_NO[key]+': '+(100*count/map.nodes.length).toFixed(0)+' %')
     .join(' · ');
-  $('mapStats').textContent='B.1/B.2 · KLIMA OG BIOMER · 32 × 32 km'+
+  $('mapStats').textContent='B.2.1 · KLIMA OG BIOMER · 32 × 32 km'+
     '\nMåned: '+$('climateMonthText').textContent+
     ' · aksehelning '+AXIAL_TILT_DEGREES+'°'+
     '\nLokal temperatur: '+details.minTemp.toFixed(1)+'–'+
