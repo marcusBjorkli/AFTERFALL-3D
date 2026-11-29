@@ -66,6 +66,10 @@ const server=http.createServer((req,res)=>{
     return;
   }
   if(route==='/'||route==='')route='/'+START_PAGE;
+  const segments=route.split('/').filter(Boolean);
+  if(segments.some(segment=>segment==='.git'||segment==='.env'||segment==='node_modules')){
+    send(res,403,'Forbidden local path',undefined,method);return;
+  }
   if(route.includes('\\')||route.includes('\0')){
     send(res,400,'Invalid path',undefined,method);return;
   }
