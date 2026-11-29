@@ -53,3 +53,11 @@ Pipeline: `TerrainGenerator → ErosionGenerator → RiverGenerator → ClimateG
 - Det finnes fortsatt **små mørke punkter og streker i LOD-overganger**, og de større skråningsflatene mangler detaljert bergmateriale. Disse må ikke presenteres som ferdig Himalaya-kvalitet.
 - Den lokale SwiftShader-testen hadde **292 aktive tiles** ved panoramaet. Mobil-/iPhone-ytelse og belastning er ikke verifisert; utvidet fjernrendering må profileres.
 - ADM-kilde bygget uten .NET-advarsler og ADM-arkitektursmoke passerte. Katalogen meldte **14 udeklarerte avhengighetsadvarsler**, ingen katalogfeil og ingen uregistrerte kildemoduler.
+
+## Faktisk ADM-publisering og betjening
+
+- Den eksisterende Windows/WPF-installasjonen ble bygget/publisert og startet på nytt med P1.3-katalogen.
+- Windows UI Automation fant **Reise → «P1.3 · Reis til fjelldal»** i den faktiske ADM-prosessen, trykket knappen og kontrollerte resultatet.
+- Bekreftet i ADM: **«Fjellutsikt lastet – M0»**, **«Fjellrygg: 3 889 moh. · relieff: 1 062 m»** og **«Avstand: 4,5 km · utsiktspunkt: 2 827 moh.»**.
+- Spillgrenen i ADM er **`feature/mountain-p13-ridges-valleys-lod`**. Ingen endring av `main` eller den eldre P1.2-grenen.
+- Denne kontrollen bekrefter at knappen faktisk virker i WPF/WebView2, men erstatter ikke en menneskelig visuell vurdering av naturkvaliteten.
