@@ -155,7 +155,9 @@ export function terrainSample(dInput){
     mountainStructure:mountains.dominantStructure,
     mainMassifUpliftMeters:mountains.primaryMeters,
     sideChainUpliftMeters:mountains.sideChainMeters,
-    summitBoostMeters:mountains.summitMeters};
+    summitBoostMeters:mountains.summitMeters,
+    tectonicRidgeMeters:mountains.tectonicRidgeMeters,
+    tectonicTroughMeters:mountains.tectonicTroughMeters};
 }
 export function terrainHeight(d){return terrainSample(d).heightMeters}
 export function chooseSpawn(){
@@ -187,17 +189,20 @@ const REFINE_DISTANCE=Object.freeze({8192:11500,4096:5200,2048:2300,1024:1050,51
 function rectangleDistance(px,pz,x,z,s){
   return Math.hypot(Math.max(x-px,0,px-(x+s)),Math.max(z-pz,0,pz-(z+s)));
 }
-export function selectTiles(playerX=0,playerZ=0){
-  if(!Number.isFinite(playerX)||!Number.isFinite(playerZ))throw RangeError('Invalid local player position');
+export function selectTiles(playerX=0,playerZ=0,maxDistanceMeters=18200){
+  if(!Number.isFinite(playerX)||!Number.isFinite(playerZ)||
+     !Number.isFinite(maxDistanceMeters)||maxDistanceMeters<1000||maxDistanceMeters>45000)
+     throw RangeError('Invalid local player position or view radius');
   const result=[];
   function visit(x,z,size){
     const d=rectangleDistance(playerX,playerZ,x,z,size);
-    if(d>18200)return;
+    if(d>maxDistanceMeters)return;
     if(size>CHUNK_METERS&&d<(REFINE_DISTANCE[size]??0)){
       const h=size/2;visit(x,z,h);visit(x+h,z,h);visit(x,z+h,h);visit(x+h,z+h,h);
     } else result.push({x,z,size,id:size+':'+x+':'+z,distance:d});
   }
-  for(let z=-16384;z<16384;z+=8192)for(let x=-16384;x<16384;x+=8192)visit(x,z,8192);
+  const extent=Math.ceil((maxDistanceMeters+3400)/8192)*8192;
+  for(let z=-extent;z<extent;z+=8192)for(let x=-extent;x<extent;x+=8192)visit(x,z,8192);
   result.sort((a,b)=>a.distance-b.distance||a.size-b.size);
   return result;
 }
@@ -251,7 +256,8 @@ export function profile(){
     activeLivePlanetUnchanged:true,continentCount:CONTINENTS.length,
     mountainBelts:MOUNTAIN_MASSIFS.length,mountainGeneratorRevision:MOUNTAIN_GENERATOR_REV,
     chunkMeters:CHUNK_METERS,localEditTargetMeters:EDIT_TARGET_METERS,
-    localCapRadiusMeters:16384,seaLevelMeters:SEA_LEVEL,continentThreshold:CONTINENT_THRESHOLD,
+    localCapRadiusMeters:16384,extendedViewRadiusMeters:38000,
+    seaLevelMeters:SEA_LEVEL,continentThreshold:CONTINENT_THRESHOLD,
     status:'isolated prototype, not migrated to live world'};
 }
 /* Equal-area physical sampling, not cube-face cell counts.

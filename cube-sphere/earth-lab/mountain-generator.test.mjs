@@ -63,7 +63,7 @@ test('MG03: side ranges form real highland relief away from the primary axes',()
  const distinct=samples.filter(s=>s.land&&s.relief.sideChainMeters>250);
  assert.ok(distinct.length>=10,'Not enough actual dry side chains: '+distinct.length);
  for(const v of distinct){
-   assert.ok(v.relief.totalMeters>=v.relief.sideChainMeters);
+   assert.ok(v.relief.totalMeters+v.relief.tectonicTroughMeters>=v.relief.sideChainMeters);
    assert.ok(v.height>150);
  }
 });

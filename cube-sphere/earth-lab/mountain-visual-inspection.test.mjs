@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {inspectHighestSummit,selectHighestSummitView,MOUNTAIN_VISUAL_REV}
+import {inspectHighestSummit,selectHighestSummitView,selectRuggedMountainVista,MOUNTAIN_VISUAL_REV}
   from './mountain-visual-inspection.mjs';
 import {terrainSample,terrainHeight,faceCoords,faceDirection,R}
   from './earth-model.mjs';
@@ -9,7 +9,7 @@ import {MOUNTAIN_MASSIFS} from './mountain-generator.mjs';
 test('MV01: inspect measured 8.8 km summit, never overwrite terrain height',()=>{
  const a=inspectHighestSummit(),b=inspectHighestSummit();
  assert.deepEqual(a,b);
- assert.equal(MOUNTAIN_VISUAL_REV,'AF.MV.P1.2');
+ assert.equal(MOUNTAIN_VISUAL_REV,'AF.MV.P1.3');
  assert.equal(a.mainMassifId,'M0');
  assert.equal(a.referenceMeters,8848.86);
  assert.equal(a.physical,true);
@@ -35,4 +35,17 @@ test('MV02: first-person review uses valid geodetic land and actual terrain',()=
  assert.equal(a.actualLineOfSightValidated,false);
  assert.equal(R,6371000);
  assert.equal(MOUNTAIN_MASSIFS.length,6);
+});
+
+test('MV03: mountain vista gives visible physical multi-kilometer relief',()=>{
+ const a=selectRuggedMountainVista();
+ assert.equal(a.success,true,a.reason);
+ assert.ok(a.verticalReliefMeters>900,JSON.stringify(a));
+ assert.ok(a.distanceToRidgeMeters<28500);
+ assert.equal(a.lineOfSightLikely,true,'Vista should not be behind an intervening ridge');
+ assert.ok(a.viewpointElevationMeters>700);
+ assert.equal(terrainSample(a.direction).heightMeters,a.viewpointElevationMeters);
+ assert.equal(terrainSample(a.targetDirection).heightMeters,a.targetElevationMeters);
+ assert.equal(a.physicalTerrain,true);
+ assert.deepEqual(a,selectRuggedMountainVista());
 });

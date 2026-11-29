@@ -1,4 +1,4 @@
-/* AFTERFALL MountainGenerator P1.2
+/* AFTERFALL MountainGenerator P1.3
  * Real Earth-scale hierarchical geodesic mountain structures:
  * six tectonic-scale main massifs, branching side chains and localized
  * summits / saddles. All displacement is physical SI terrain height.
@@ -6,8 +6,9 @@
  * No erosion or river cuts are fabricated by this module.
  */
 import {coherentPlanetNoise,MAX_TERRAIN_ELEVATION_METERS} from './terrain-generator.mjs';
+import {ridgeValleyLandforms,RIDGE_VALLEY_REV} from './ridge-valley-landforms.mjs';
 
-export const MOUNTAIN_GENERATOR_REV='AF.MG.P1.2';
+export const MOUNTAIN_GENERATOR_REV='AF.MG.P1.3';
 // Inspiration, not an exact copy of terrestrial Himalayan geography.
 export const EVEREST_REFERENCE_METERS=8848.86;
 export const MAX_MOUNTAIN_ELEVATION_METERS=MAX_TERRAIN_ELEVATION_METERS;
@@ -101,6 +102,8 @@ export const MOUNTAIN_STRUCTURE=Object.freeze({
  revision:MOUNTAIN_GENERATOR_REV,mainMassifs:MOUNTAIN_MASSIFS.length,
  sideChains:MOUNTAIN_SIDE_CHAINS.length,
  physicalElevation:true,geomorphologicalErosion:false,
+ ridgeValleyRevision:RIDGE_VALLEY_REV,
+ tectonicRidgesAndTroughs:true,
  nonParallelBranchAxes:true,
  minPeakWidthKm:11,
  highestSummitId:EVEREST_CLASS_SUMMIT.id,
@@ -179,10 +182,15 @@ export function mountainReliefSample(direction){
  }
  // Combining by MAX avoids the unphysical vertical accumulation at
  // intersections. Summits are only additive on established primary crests.
- const totalMeters=Math.max(primary+summits,secondary);
+ const baseMeters=Math.max(primary+summits,secondary);
+ const landforms=ridgeValleyLandforms(d,baseMeters);
+ const totalMeters=Math.max(0,baseMeters+landforms.meters);
  const dominantStructure=primary+summits>=secondary?mainId:sideId;
  return {totalMeters,primaryMeters:primary,sideChainMeters:secondary,
-   summitMeters:summits,dominantStructure};
+   summitMeters:summits,dominantStructure,
+   tectonicRidgeMeters:landforms.ridgeMeters,
+   tectonicTroughMeters:landforms.troughMeters,
+   ruggednessMask:landforms.mask};
 }
 export function mountainStructureDiagnostics(){
  return {

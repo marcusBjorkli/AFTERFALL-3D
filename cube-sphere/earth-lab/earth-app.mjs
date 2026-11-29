@@ -23,7 +23,7 @@ import {pickGlobeTravelDestination,clickVsDrag} from './globe-travel.mjs';
 import {auditGenerationPipeline,pipelineContractCheck,WORLD_PIPELINE_REV} from './world-generation-pipeline.mjs';
 import {globeDisplayRadius,GLOBE_RELIEF_VISUAL_EXAGGERATION} from './globe-relief-preview.mjs';
 import {mountainStructureDiagnostics,MOUNTAIN_GENERATOR_REV} from './mountain-generator.mjs';
-import {inspectHighestSummit,selectHighestSummitView,MOUNTAIN_VISUAL_REV} from './mountain-visual-inspection.mjs';
+import {inspectHighestSummit,selectHighestSummitView,selectRuggedMountainVista,MOUNTAIN_VISUAL_REV} from './mountain-visual-inspection.mjs';
 
 const $=id=>document.getElementById(id);
 const boot=window.AFTERFALL_LOADING;
@@ -161,6 +161,24 @@ function setPlanetColorMode(mode){
   if(inspector.active&&inspector.mapView&&
     ['biome','flux'].includes(inspector.mapTheme))renderInspectionMap();
 }
+function tintMountainSurface(palette,vertices,n,normals){
+  // Deterministic physical slope shading only: no fake texture or collision.
+  const rock=new THREE.Color(.29,.31,.34),ice=new THREE.Color(.92,.96,.99);
+  for(let i=0;i<n;i++){
+    const x=vertices[3*i],y=vertices[3*i+1],z=vertices[3*i+2];
+    const height=heightFromLocal(x,y,z);
+    if(height<1200)continue;
+    const slope=1-THREE.MathUtils.clamp(normals.getY(i),0,1);
+    const exposed=THREE.MathUtils.smoothstep(slope,.017,.27)*
+      THREE.MathUtils.smoothstep(height,1400,3200);
+    const snow=THREE.MathUtils.smoothstep(height,3650,6100);
+    const original=new THREE.Color(palette.getX(i),palette.getY(i),palette.getZ(i));
+    original.lerp(rock,.82*exposed);
+    original.lerp(ice,.74*snow*(1-exposed));
+    palette.setXYZ(i,original.r,original.g,original.b);
+  }
+  palette.needsUpdate=true;
+}
 function refreshTerrainPalettes(){
   // Recolor IN PLACE. The original I1 geometry, indices, normals and
   // collision never need to be rebuilt just because a month changes.
@@ -177,6 +195,7 @@ function refreshTerrainPalettes(){
       const c=paint(heightFromLocal(x,y,z),direction);
       buffer[3*i]=c.r;buffer[3*i+1]=c.g;buffer[3*i+2]=c.b;
     }
+    tintMountainSurface(colors,coords,originalCount,item.mesh.geometry.getAttribute('normal'));
     const s=item.data.segments,edge=[];
     for(let i=0;i<s;i++)edge.push(i);
     for(let j=0;j<s;j++)edge.push(j*(s+1)+s);
@@ -222,7 +241,7 @@ function terrainGeometry(m){
   for(let j=0;j<segments;j++)edge.push(j*(segments+1)+segments);
   for(let i=segments;i>0;i--)edge.push(segments*(segments+1)+i);
   for(let j=segments;j>0;j--)edge.push(j*(segments+1));
-  const depth=Math.min(55,Math.max(3,tile.size/55));
+  const depth=Math.min(360,Math.max(4,tile.size/13));
   for(let i=0;i<edge.length;i++){
     const a=edge[i],b=edge[(i+1)%edge.length],k=v.length/3;
     // Dedicated skirt vertices avoid bending the normals of the walkable surface.
@@ -241,6 +260,8 @@ function terrainGeometry(m){
   g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));
   g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
   g.setIndex(idx);g.computeVertexNormals();
+  // Reuse identical slope/snow tint when seasons recolor the same mesh.
+  tintMountainSurface(g.getAttribute('color'),vertices,n,g.getAttribute('normal'));
   return g;
 }
 function contains(tile,x,z){return x>=tile.x-1e-5&&x<=tile.x+tile.size+1e-5&&z>=tile.z-1e-5&&z<=tile.z+tile.size+1e-5}
@@ -258,7 +279,13 @@ function analyticGround(x,z){
   return worldToTangent(frame,dir,terrainHeight(dir))[1];
 }
 function makeMesh(tile){
-  const started=performance.now(),data=tileMesh(frame,tile),geom=terrainGeometry(data);
+  // Preserve 8-segment fine collision chunks; spend additional vertices
+  // on steep distant relief so valleys and narrow crests survive LOD.
+  const center=directionFromTangent(frame,tile.x+tile.size/2,tile.z+tile.size/2);
+  const altitude=terrainHeight(center),rugged=altitude>800;
+  const segments=tile.size>=4096?(rugged?24:12):
+    tile.size>=2048?(rugged?16:12):tile.size>=512?12:8;
+  const started=performance.now(),data=tileMesh(frame,tile,segments),geom=terrainGeometry(data);
   const mesh=new THREE.Mesh(geom,terrainMat);
   mesh.frustumCulled=true;mesh.material.wireframe=wire;
   scene.add(mesh);active.set(tile.id,{data,mesh});built++;
@@ -269,7 +296,10 @@ function clearTiles(){
   active.clear();queue=[];wanted.clear();
 }
 function planTiles(){
-  const list=selectTiles(inspector.active?inspector.x:player.x,inspector.active?inspector.z:player.z);
+  const x=inspector.active?inspector.x:player.x,z=inspector.active?inspector.z:player.z;
+  const height=terrainHeight(directionFromTangent(frame,x,z));
+  const viewRadius=22000+16000*THREE.MathUtils.smoothstep(height,350,1850);
+  const list=selectTiles(x,z,viewRadius);
   const ids=new Set(list.map(t=>t.id));wanted=ids;
   for(const [id,r] of active)if(!ids.has(id)){scene.remove(r.mesh);r.mesh.geometry.dispose();active.delete(id);disposed++}
   queue=list.filter(t=>!active.has(t.id)); // nearest + fine before distant
@@ -399,8 +429,8 @@ function updateCamera(){
   const y=groundY+1.72+player.verticalOffset;
   // Thin high-altitude air reveals distant real mountain geometry. This
   // only changes atmospheric visibility, never terrain or collision.
-  if(defaultFog)defaultFog.density=THREE.MathUtils.lerp(.00020,.000025,
-    THREE.MathUtils.smoothstep(groundY,2800,7400));
+  if(defaultFog)defaultFog.density=THREE.MathUtils.lerp(.000070,.000015,
+    THREE.MathUtils.smoothstep(groundY,180,6200));
   camera.position.set(player.x,y,player.z);
   const cp=Math.cos(player.pitch);
   camera.lookAt(camera.position.x+Math.sin(player.yaw)*cp,
@@ -608,6 +638,40 @@ function travelToLocalRiverCorridor(){
     note:'Utpekt diagnostisk dreneringslenke, ikke fysisk gravd elv'};
 }
 
+function travelToRuggedMountainVista(){
+  const view=selectRuggedMountainVista();
+  if(!view.success){
+    mountainViewStatus={state:'error',message:view.reason};
+    return {success:false,...mountainViewStatus};
+  }
+  const selected=setGlobeSelection(view.direction);
+  if(!selected.valid)return {success:false,reason:selected.reason};
+  const travel=travelToSelectedGlobePoint();
+  if(!travel.success)return travel;
+  player.yaw=view.yaw;player.pitch=view.pitch;
+  mountainViewStatus={
+    state:'loading',massifId:view.mainMassifId,
+    mountainGeneratorRevision:MOUNTAIN_GENERATOR_REV,
+    mountainVisualRevision:MOUNTAIN_VISUAL_REV,
+    viewpointElevationMeters:view.viewpointElevationMeters,
+    ridgeElevationMeters:view.targetElevationMeters,
+    distanceFromRidgeMeters:view.distanceToRidgeMeters,
+    verticalReliefMeters:view.verticalReliefMeters,
+    viewpointSlope:view.slope,
+    lineOfSightLikely:view.lineOfSightLikely,
+    message:'Laster fysisk P1.3-fjellandskap · utsiktskote '+
+      view.viewpointElevationMeters.toFixed(0)+' m · fjellrygg '+
+      view.targetElevationMeters.toFixed(0)+' m · relieff '+
+      view.verticalReliefMeters.toFixed(0)+' m · avstand '+
+      (view.distanceToRidgeMeters/1000).toFixed(1)+' km'
+  };
+  if($('mountainInfo')){
+    $('mountainInfo').hidden=false;
+    $('mountainInfo').textContent=mountainViewStatus.message;
+  }
+  notifyTravel(mountainViewStatus.message);
+  return {success:true,...mountainViewStatus};
+}
 function focusHighestSummitOnGlobe(){
   const summit=inspectHighestSummit();
   // Focus the genuine summit location, not a separately rendered fake peak.
@@ -669,6 +733,9 @@ function travelToNextMountainView(){
   const structures=mountainStructureDiagnostics();
   const massif=structures.massifs[mountainViewIndex%structures.massifs.length];
   mountainViewIndex++;
+  // The original 85–175 km M0 viewpoints cannot show a mountain through
+  // the local renderer. Use the verified P1.3 physical vista instead.
+  if(massif.id==='M0')return travelToRuggedMountainVista();
   // Seek a moderately sloped viewpoint in the same real terrain field,
   // avoiding artificial flat platforms and unsafe ocean destinations.
   const base=createTangentFrame(massif.direction);
@@ -1566,6 +1633,7 @@ function initInput(){
   $('mountainNext').onclick=travelToNextMountainView;
   $('mountainPeakGlobe').onclick=focusHighestSummitOnGlobe;
   $('mountainPeakView').onclick=travelToHighestSummitView;
+  $('mountainVista').onclick=travelToRuggedMountainVista;
   $('globeTravelConfirm').onclick=travelToSelectedGlobePoint;
   $('planetViewMode').onchange=e=>setPlanetColorMode(e.target.value);
   $('climateMonth').oninput=e=>setClimateMonth(e.target.value);
@@ -1757,10 +1825,10 @@ try{
   renderer.setSize(innerWidth,innerHeight);
   renderer.outputColorSpace=THREE.SRGBColorSpace;
   document.body.insertBefore(renderer.domElement,document.body.firstChild);
-  scene=new THREE.Scene();scene.background=fogColor;scene.fog=new THREE.FogExp2(fogColor,.00020);defaultFog=scene.fog;
+  scene=new THREE.Scene();scene.background=fogColor;scene.fog=new THREE.FogExp2(fogColor,.000070);defaultFog=scene.fog;
   groundAmbient=new THREE.HemisphereLight(0xe4f4ff,0x72805c,2.0);scene.add(groundAmbient);
   groundSun=new THREE.DirectionalLight(0xfff1cc,2.5);groundSun.position.set(-2000,4000,1400);scene.add(groundSun);
-  camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.08,35000);
+  camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.08,62000);
   inspectionCamera=new THREE.PerspectiveCamera(66,innerWidth/innerHeight,1,50000);
   globeScene=new THREE.Scene();globeScene.background=new THREE.Color(0x06101b);
   globeAmbient=new THREE.AmbientLight(0xffffff,.07);globeScene.add(globeAmbient);
@@ -1786,6 +1854,8 @@ try{
     getHighestMountainSummit:inspectHighestSummit,
     focusHighestSummitOnGlobe,
     travelToHighestSummitView,
+    getRuggedMountainVista:selectRuggedMountainVista,
+    travelToRuggedMountainVista,
     travelToNextMountainView,
     getMountainViewStatus:()=>({...mountainViewStatus}),
     getGlobeReliefPreview:()=>{
@@ -1871,6 +1941,6 @@ try{
     getGlobeTravelState:()=>({...travelState,globe,travelLoading}),
     chooseGlobeTravelPoint:selectGlobePointByDirection,
     travelToSelectedGlobePoint,
-    getPlayer:()=>({direction:directionFromTangent(frame,player.x,player.z),x:player.x,z:player.z}),getStreaming:()=>({active:active.size,pending:queue.length,built,disposed,maxBuildMs,fps})
+    getPlayer:()=>({direction:directionFromTangent(frame,player.x,player.z),x:player.x,z:player.z,yaw:player.yaw,pitch:player.pitch}),getStreaming:()=>({active:active.size,pending:queue.length,built,disposed,maxBuildMs,fps})
   });
 }catch(e){boot.fail(e,'ENGINE_INITIALIZATION');console.error(e)}
