@@ -142,6 +142,31 @@ h1{font-size:16px;margin:0 0 3px}small{color:#bfd0c9}p{margin:4px 0}button{paddi
   render();
   advance('modules',4,'Laster spillmotor og grafikkbiblioteker …');
   timer=setInterval(tick,800);
-  import('./earth-app.mjs').catch(error=>fail(error,'MODULE_IMPORT_FAILED'));
+  // Preflight local ES modules so Windows MIME errors and stale folders
+  // are diagnosed directly instead of appearing as an unhelpful import error.
+  async function verifyLocalModules(){
+    for(const resource of ['./earth-app.mjs','./earth-model.mjs',
+                           './hydrology-model.mjs','../planet-scale.mjs']){
+      const url=new URL(resource,document.baseURI);
+      let response;
+      try{response=await fetch(url,{method:'HEAD',cache:'no-store'})}
+      catch(error){
+        throw new Error('Kan ikke hente '+resource+' fra lokal webserver. '+error.message);
+      }
+      if(!response.ok){
+        throw new Error(resource+' svarer HTTP '+response.status+
+          '. Oppdater prosjektmappen med git pull og start lokalserveren på nytt.');
+      }
+      const contentType=response.headers.get('content-type')||'mangler';
+      if(!/^(text|application)\\/javascript\\b/i.test(contentType)&&
+         !/^text\\/ecmascript\\b/i.test(contentType)){
+        throw new Error(resource+' har feil MIME-type ('+contentType+
+          '). ES-moduler krever JavaScript MIME. Start via .\\scripts\\Start-EarthLab.ps1 (Node-server).');
+      }
+    }
+  }
+  verifyLocalModules()
+    .then(()=>import('./earth-app.mjs'))
+    .catch(error=>fail(error,'MODULE_IMPORT_FAILED'));
 })();
 </script></body></html>
