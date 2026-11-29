@@ -55,8 +55,9 @@ export function refinedCliffSegments(tile,elevationMeters,metrics){
  if(tile.size===1024)return cliff?32:16;
  if(tile.size===2048)return cliff?64:rugged?32:elevationMeters>800?32:16;
  if(tile.size===4096)return severe&&!distant?64:rugged?32:elevationMeters>800?32:16;
- // Farther than 8 km tiles: large triangle counts add little silhouette
- // accuracy but slow down mobile loading and chunk streaming severely.
+ // 16 km distant horizon shell samples the SAME terrain, not a billboard.
+ // 16–32 sections per tile keep real 8–17km ridges in silhouette.
+ if(tile.size>=16384)return rugged?32:16;
  return rugged||elevationMeters>800?32:16;
 }
 /** Consistent (across chunks and LODs) unit normal sampled at a constant

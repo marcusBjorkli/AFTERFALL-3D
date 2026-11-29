@@ -5,6 +5,7 @@
 import {EARTH_SIZE_REFERENCE} from '../planet-scale.mjs';
 import {terrainGeneratorHeight,MAX_TERRAIN_ELEVATION_METERS} from './terrain-generator.mjs';
 import {distributedLandRelief} from './distributed-landforms-p154.mjs';
+import {mesoscaleGeomorphology} from './mesoscale-geomorphology-p154a.mjs';
 import {applyErosionHeight} from './erosion-generator.mjs';
 import {mountainReliefSample,MOUNTAIN_MASSIFS,MOUNTAIN_GENERATOR_REV} from './mountain-generator.mjs';
 
@@ -160,6 +161,15 @@ export function preErosionTerrainSample(dInput){
   const massifFade=1-smooth((uplift-1000)/2500);
   const distributedUpliftMeters=inland*massifFade*distributed.meters;
   h+=distributedUpliftMeters;
+  // P1.5.4A: ridge / escarpment dimensions that actually form an uneven
+  // skyline for a standing player, beyond the few named mountain provinces.
+  // Apply before river routing so future ErosionGenerator works on the SAME
+  // terrain; no fake visual-only hills or hydrologically fabricated cuts.
+  const mesoscale=mesoscaleGeomorphology(d);
+  const activeMidscale=1-smooth((uplift-2500)/3000);
+  const midscaleCoast=smooth(raw/.080);
+  const mesoscaleHeightMeters=mesoscale.meters*activeMidscale*midscaleCoast;
+  h+=mesoscaleHeightMeters;
   h=Math.max(1,Math.min(MAX_TERRAIN_ELEVATION_METERS,h));
   h=terrainGeneratorHeight(d,h);
   const relief=h>=1800?'high-mountain':h>=850?'highland':h>=420?'hills':'lowland';
@@ -178,7 +188,11 @@ export function preErosionTerrainSample(dInput){
     distributedUpliftMeters,
     distributedBroadMeters:distributed.broadMeters,
     distributedRidgeMeters:distributed.ridgeMeters,
-    distributedTroughMeters:distributed.troughMeters};
+    distributedTroughMeters:distributed.troughMeters,
+    mesoscaleHeightMeters,
+    mesoscaleRidgeMeters:mesoscale.ridgeMeters,
+    mesoscaleEscarpmentMeters:mesoscale.escarpmentMeters,
+    mesoscaleValleyMeters:mesoscale.broadValleyMeters};
 }
 export function preErosionTerrainHeight(d){
   return preErosionTerrainSample(d).heightMeters;
@@ -218,13 +232,13 @@ export function chooseSpawn(){
 
 // Sparse, planar quadtree on a tangent cap: globally fixed physical radius,
 // local 64 m collision chunks; distant tiles use lower geometric resolution.
-const REFINE_DISTANCE=Object.freeze({8192:11500,4096:5200,2048:2300,1024:1050,512:480,256:260,128:128});
+const REFINE_DISTANCE=Object.freeze({16384:42500,8192:11500,4096:5200,2048:2300,1024:1050,512:480,256:260,128:128});
 function rectangleDistance(px,pz,x,z,s){
   return Math.hypot(Math.max(x-px,0,px-(x+s)),Math.max(z-pz,0,pz-(z+s)));
 }
 export function selectTiles(playerX=0,playerZ=0,maxDistanceMeters=18200){
   if(!Number.isFinite(playerX)||!Number.isFinite(playerZ)||
-     !Number.isFinite(maxDistanceMeters)||maxDistanceMeters<1000||maxDistanceMeters>45000)
+     !Number.isFinite(maxDistanceMeters)||maxDistanceMeters<1000||maxDistanceMeters>105000)
      throw RangeError('Invalid local player position or view radius');
   const result=[];
   function visit(x,z,size){
@@ -234,8 +248,13 @@ export function selectTiles(playerX=0,playerZ=0,maxDistanceMeters=18200){
       const h=size/2;visit(x,z,h);visit(x+h,z,h);visit(x,z+h,h);visit(x+h,z+h,h);
     } else result.push({x,z,size,id:size+':'+x+':'+z,distance:d});
   }
-  const extent=Math.ceil((maxDistanceMeters+3400)/8192)*8192;
-  for(let z=-extent;z<extent;z+=8192)for(let x=-extent;x<extent;x+=8192)visit(x,z,8192);
+  // Preserve existing 8192m root for all legacy short-range callers.
+  // Only the new P1.5.4A far-range renderer uses a 16km coarse shell,
+  // refined into actual shared physics terrain tiles near the player.
+  const rootSize=maxDistanceMeters>45000?16384:8192;
+  const extent=Math.ceil((maxDistanceMeters+3400)/rootSize)*rootSize;
+  for(let z=-extent;z<extent;z+=rootSize)
+    for(let x=-extent;x<extent;x+=rootSize)visit(x,z,rootSize);
   result.sort((a,b)=>a.distance-b.distance||a.size-b.size);
   return result;
 }
@@ -289,7 +308,8 @@ export function profile(){
     activeLivePlanetUnchanged:true,continentCount:CONTINENTS.length,
     mountainBelts:MOUNTAIN_MASSIFS.length,mountainGeneratorRevision:MOUNTAIN_GENERATOR_REV,
     chunkMeters:CHUNK_METERS,localEditTargetMeters:EDIT_TARGET_METERS,
-    localCapRadiusMeters:16384,extendedViewRadiusMeters:38000,
+    localCapRadiusMeters:16384,extendedViewRadiusMeters:96000,
+    farHorizonHasPhysicalHeightfield:true,
     seaLevelMeters:SEA_LEVEL,continentThreshold:CONTINENT_THRESHOLD,
     status:'isolated prototype, not migrated to live world'};
 }

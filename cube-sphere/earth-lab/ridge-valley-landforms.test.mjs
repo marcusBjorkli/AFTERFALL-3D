@@ -61,13 +61,16 @@ test('RV04: tectonic valleys never replace procedural coastal or ocean mask',()=
     mountain.sideChainMeters)+mountain.tectonicRidgeMeters-
     mountain.tectonicTroughMeters))<1e-8);
 });
-test('RV05: distant 38 km planet quadtree is non-overlapping',()=>{
+test('RV05: non-overlapping legacy 38km and extended P1.5.4A 96km physical quadtree',()=>{
  const tiles=selectTiles(0,0,38000);
  assert.ok(tiles.length>selectTiles(0,0).length);
  assert.ok(tiles.some(t=>t.distance>20000));
  assert.ok(tiles.every(t=>t.size>=64&&Number.isFinite(t.distance)));
  assert.equal(new Set(tiles.map(t=>t.id)).size,tiles.length);
- assert.throws(()=>selectTiles(0,0,46000),RangeError);
+ const horizon=selectTiles(0,0,96000);
+ assert.ok(horizon.some(t=>t.size===16384&&t.distance>40000));
+ assert.equal(new Set(horizon.map(t=>t.id)).size,horizon.length);
+ assert.throws(()=>selectTiles(0,0,110000),RangeError);
 });
 test('RV06: terrain mesh collision shares the mountain relief at 64 m',()=>{
  const d=massifDirection(4000,2000),f=createTangentFrame(d);

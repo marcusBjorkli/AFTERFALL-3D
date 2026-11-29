@@ -3,7 +3,7 @@
  * coordinates, so terrain is continuous across ALL cube-face/chunk borders.
  * This supplements, never re-seeds or replaces, existing continental belts.
  */
-export const TERRAIN_GENERATOR_REV='AF.TG.P1.5.4';
+export const TERRAIN_GENERATOR_REV='AF.TG.P1.5.4A';
 export const TERRAIN_GENERATOR_SEED=206414;
 // Real Earth-scale vertical relief. This is physical, not globe display scale.
 export const MAX_TERRAIN_ELEVATION_METERS=9000;
@@ -62,6 +62,8 @@ export const TERRAIN_GENERATOR_PROFILE=Object.freeze({
  nearDetailMinWavelengthMeters:4500,
  nearDetailMaxWavelengthMeters:121000,
  continuousDistributedContinentalGeology:true,
+ physicalMidscaleRidgeAndValleyGeomorphology:true,
+ desktopPhysicalHorizonStreamingMeters:96000,
  waterSurfaceGenerated:false,
  coastalLandDry:true
 });

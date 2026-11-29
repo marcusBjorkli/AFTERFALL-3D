@@ -29,6 +29,9 @@ import {globalReliefDiagnostics,GLOBAL_RELIEF_PROVINCES} from './global-relief-p
 import {globalProvinceView,GLOBAL_PROVINCE_VIEWS_REV} from './global-province-views.mjs';
 import {TERRAIN_LOD_SEAMS_REV,terrainLodSegments,buildTerrainSeamPlan,stitchTerrainTileBorders} from './terrain-lod-seams.mjs';
 import {coherentPlanetNoise} from './terrain-generator.mjs';
+import {terrainVisibilitySettings} from './terrain-horizon-visibility-p154a.mjs';
+import {auditTerrainPerspective,auditGlobalPerspectiveCoverage,P154A_REFERENCE_SITES}
+ from './terrain-perspective-audit-p154a.mjs';
 import {auditGlobalTerrainCoverage} from './global-terrain-coverage-p154.mjs';
 import {CLIFF_SURFACE_REV,cliffTileMetrics,refinedCliffSegments,
   physicalTerrainNormal,exposedRockWeight} from './cliff-surface-refinement.mjs';
@@ -59,7 +62,7 @@ let h52Worker=null,h52Result=null,h52Anchor=null;
 let h521Worker=null,h521Result=null,h521Anchor=null,h521ReferenceMode=false;
 let h522Worker=null,h522Result=null,h522Anchor=null,h522Overlay=null,h522Shown=false;
 let h522Status={state:'idle',stage:'Ikke startet',error:null};
-let pipelineAuditResult=null,globalTerrainCoverage=null;
+let pipelineAuditResult=null,globalTerrainCoverage=null,terrainPerspectiveReport=null;
 let mountainViewIndex=0,mountainViewStatus={state:'idle',message:'Velg fjellmassiv'};
 let h521Status={state:'idle',stage:'Ikke startet',error:null};
 let h52Status={state:'idle',stage:'Ikke startet',error:null};
@@ -184,8 +187,16 @@ function tintMountainSurface(palette,vertices,n,normals){
     const x=vertices[3*i],y=vertices[3*i+1],z=vertices[3*i+2];
     const height=heightFromLocal(x,y,z);
     if(height<170)continue;
-    const exposed=exposedRockWeight(normals.getY(i),height);
-    if(exposed<.01&&height<3500)continue;
+    const normalY=THREE.MathUtils.clamp(normals.getY(i),0,1);
+    const exposed=exposedRockWeight(normalY,height);
+    // P1.5.4A: intermediate (8–25°) hillsides need visible natural soil/
+    // weathered-rock contrast. Earlier only >~25° faces changed from a
+    // uniform green biome color, hiding real 100–1000m valley slopes.
+    // All weights derive from physical mesh normals and sampled altitude;
+    // they never displace geometry or re-route water.
+    const weathering=THREE.MathUtils.smoothstep(1-normalY,.010,.19)*
+      (.14+.22*THREE.MathUtils.smoothstep(height,700,2800));
+    if(exposed<.01&&weathering<.01&&height<3500)continue;
     const direction=directionFromTangent(frame,x,z);
     const large=coherentPlanetNoise(direction,2700,9817);
     const fine=coherentPlanetNoise(direction,15500,9818);
@@ -194,7 +205,8 @@ function tintMountainSurface(palette,vertices,n,normals){
     const snow=THREE.MathUtils.smoothstep(height,3500,6050)*
       (1-.72*exposed);
     original.setRGB(palette.getX(i),palette.getY(i),palette.getZ(i));
-    original.lerp(rock,.96*exposed);
+    original.lerp(rock,THREE.MathUtils.clamp(.96*exposed+
+      weathering*(1-exposed),0,1));
     original.lerp(ice,.80*snow);
     palette.setXYZ(i,original.r,original.g,original.b);
   }
@@ -316,8 +328,12 @@ function clearTiles(){
 function planTiles(){
   const x=inspector.active?inspector.x:player.x,z=inspector.active?inspector.z:player.z;
   const height=terrainHeight(directionFromTangent(frame,x,z));
-  const viewRadius=22000+16000*THREE.MathUtils.smoothstep(height,350,1850);
-  const list=selectTiles(x,z,viewRadius);
+  // Old 22–38km cap truncated the actual landscape before the horizon,
+  // producing a near-horizontal polygon edge even at 2.5km altitude.
+  // Stream a coarse REAL heightfield to 68–96km on desktop, with the same
+  // analytic tangent positions and physical sea/land heights.
+  const terrainView=terrainVisibilitySettings(height,{touch:window.matchMedia?.('(pointer: coarse)')?.matches??false});
+  const list=selectTiles(x,z,terrainView.viewRadiusMeters);
   // An unchanged quadtree must not rebuild its stitching every 220ms.
   const signature=list.map(t=>t.id).sort().join('|');
   if(signature===lastTerrainTileSignature)return;
@@ -471,8 +487,7 @@ function updateCamera(){
   const y=groundY+1.72+player.verticalOffset;
   // Thin high-altitude air reveals distant real mountain geometry. This
   // only changes atmospheric visibility, never terrain or collision.
-  if(defaultFog)defaultFog.density=THREE.MathUtils.lerp(.000070,.000015,
-    THREE.MathUtils.smoothstep(groundY,180,6200));
+  if(defaultFog)defaultFog.density=terrainVisibilitySettings(groundY).fogDensity;
   camera.position.set(player.x,y,player.z);
   const cp=Math.cos(player.pitch);
   camera.lookAt(camera.position.x+Math.sin(player.yaw)*cp,
@@ -971,6 +986,37 @@ function requestH522(){
 
 let erosionPilotWorker=null,erosionPilotResult=null;
 let erosionPilotStatus={state:'idle',stage:'Ikke startet',error:null};
+function runTerrainPerspectiveAudit(){
+  const point=directionFromTangent(frame,player.x,player.z);
+  const current={latitude:Math.asin(point[1])*180/Math.PI,
+    longitude:Math.atan2(point[2],point[0])*180/Math.PI};
+  const local=auditTerrainPerspective(current);
+  const references=P154A_REFERENCE_SITES.map(s=>({
+    name:s.name,...auditTerrainPerspective(s)}));
+  const global=auditGlobalPerspectiveCoverage({samples:180,bearings:16});
+  terrainPerspectiveReport={revision:local.revision,
+    player:local,references,global,
+    streaming:terrainVisibilitySettings(local.centerHeightMeters,{
+      touch:window.matchMedia?.('(pointer: coarse)')?.matches??false}),
+    realGeometryOnly:true,hydrologicErosionApplied:false};
+  const el=$('terrainPerspectiveInfo');
+  if(el){
+    el.hidden=false;
+    el.textContent='P1.5.4A · FYSISK HORISONTANALYSE'+
+      '\nSpiller '+current.latitude.toFixed(3)+'° / '+current.longitude.toFixed(3)+'°'+
+      '\nOppovervendte terrengsilhuetter (>1°): '+
+      (100*local.bearingFractionWithOver1DegreeSilhouette).toFixed(1)+' % av 24 retninger'+
+      ' · maks høyde over øye: '+local.largestVisibleUpliftMeters.toFixed(0)+' m'+
+      '\nLastet terrengradius: '+(terrainPerspectiveReport.streaming.viewRadiusMeters/1000).toFixed(0)+' km'+
+      '\nGlobal lik-areal visuell dekning: '+
+      (100*global.risingSkylineViewpointFraction).toFixed(1)+' % av '+
+      global.landViewpoints+' landpunkter med hevet terreng i ≥10 % av retninger'+
+      '\n3 historiske bildepunkter (andel >1°): '+references.map(r=>
+        r.name+' '+(100*r.bearingFractionWithOver1DegreeSilhouette).toFixed(0)+' %').join(' · ')+
+      '\nDette er geodetiske høydeprøver, ikke kunstig skygge eller utført elveerosjon.';
+  }
+  return terrainPerspectiveReport;
+}
 function runGlobalTerrainCoverage(){
   const el=$('terrainCoverageInfo');
   try{
@@ -1834,6 +1880,7 @@ function initInput(){
   $('toggleGlobe').onclick=()=>setGlobe(!globe);
   $('pipelineAudit').onclick=runPipelineAudit;
   $('terrainCoverage').onclick=runGlobalTerrainCoverage;
+  $('terrainPerspective').onclick=runTerrainPerspectiveAudit;
   $('erosionPilot').onclick=()=>requestErosionPilot();
   $('erosionPilotWet').onclick=()=>requestErosionPilot({wetReference:true});
   $('erosionPilotGlobal').onclick=()=>requestErosionPilot({globalInletReference:true});
@@ -2034,12 +2081,14 @@ try{
   renderer.setSize(innerWidth,innerHeight);
   renderer.outputColorSpace=THREE.SRGBColorSpace;
   document.body.insertBefore(renderer.domElement,document.body.firstChild);
-  scene=new THREE.Scene();scene.background=fogColor;scene.fog=new THREE.FogExp2(fogColor,.000070);defaultFog=scene.fog;
+  scene=new THREE.Scene();scene.background=fogColor;
+  scene.fog=new THREE.FogExp2(fogColor,terrainVisibilitySettings(0).fogDensity);
+  defaultFog=scene.fog;
   groundAmbient=new THREE.HemisphereLight(0xe4f4ff,0x72805c,2.0);scene.add(groundAmbient);
   groundSun=new THREE.DirectionalLight(0xfff1cc,2.5);groundSun.position.set(-2000,4000,1400);scene.add(groundSun);
   // 75° vertical caused exaggerated wide-angle/fisheye-like perception.
   // Rectilinear 55° resembles a normal monitor viewing distance better.
-  camera=new THREE.PerspectiveCamera(firstPersonFovDeg,innerWidth/innerHeight,.08,62000);
+  camera=new THREE.PerspectiveCamera(firstPersonFovDeg,innerWidth/innerHeight,.08,terrainVisibilitySettings(0).farPlaneMeters);
   inspectionCamera=new THREE.PerspectiveCamera(66,innerWidth/innerHeight,1,50000);
   globeScene=new THREE.Scene();globeScene.background=new THREE.Color(0x06101b);
   globeAmbient=new THREE.AmbientLight(0xffffff,.07);globeScene.add(globeAmbient);
@@ -2069,6 +2118,8 @@ try{
     getRunoffOwnershipAudit:()=>erosionPilotResult?.runoffOwnership??null,
     runGlobalTerrainCoverage,
     getGlobalTerrainCoverage:()=>globalTerrainCoverage,
+    runTerrainPerspectiveAudit,
+    getTerrainPerspectiveReport:()=>terrainPerspectiveReport,
     getErosionPilotCrossSection:()=>erosionPilotResult?.crossSection??[],
     requestErosionPilot,
     getPipelineAudit:()=>pipelineAuditResult,
@@ -2197,6 +2248,8 @@ try{
     getGlobeTravelState:()=>({...travelState,globe,travelLoading}),
     chooseGlobeTravelPoint:selectGlobePointByDirection,
     travelToSelectedGlobePoint,
-    getPlayer:()=>({direction:directionFromTangent(frame,player.x,player.z),x:player.x,z:player.z,yaw:player.yaw,pitch:player.pitch}),getStreaming:()=>({active:active.size,pending:queue.length,built,disposed,maxBuildMs,fps})
+    getPlayer:()=>({direction:directionFromTangent(frame,player.x,player.z),x:player.x,z:player.z,yaw:player.yaw,pitch:player.pitch}),getStreaming:()=>({active:active.size,pending:queue.length,built,disposed,maxBuildMs,fps,
+      ...terrainVisibilitySettings(terrainHeight(directionFromTangent(frame,player.x,player.z)),{
+        touch:window.matchMedia?.('(pointer: coarse)')?.matches??false})})
   });
 }catch(e){boot.fail(e,'ENGINE_INITIALIZATION');console.error(e)}
