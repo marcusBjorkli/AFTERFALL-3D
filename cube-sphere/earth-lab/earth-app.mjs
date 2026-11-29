@@ -90,12 +90,35 @@ function setPlanetColorMode(mode){
     renderInspectionMap();
 }
 function refreshTerrainPalettes(){
-  for(let n=0;n<2&&recolorQueue.length;n++){
+  // Recolor IN PLACE. The original I1 geometry, indices, normals and
+  // collision never need to be rebuilt just because a month changes.
+  // Recreating each chunk's BufferGeometry caused visible frame spikes.
+  for(let n=0;n<3&&recolorQueue.length;n++){
     const item=recolorQueue.shift();
     if(!item||!active.has(item.data.tile.id))continue;
-    const replacement=terrainGeometry(item.data);
-    item.mesh.geometry.dispose();
-    item.mesh.geometry=replacement;
+    const colors=item.mesh.geometry.getAttribute('color');
+    const coords=item.data.vertices,originalCount=coords.length/3;
+    const buffer=colors.array;
+    for(let i=0;i<originalCount;i++){
+      const x=coords[3*i],y=coords[3*i+1],z=coords[3*i+2];
+      const direction=directionFromTangent(frame,x,z);
+      const c=paint(heightFromLocal(x,y,z),direction);
+      buffer[3*i]=c.r;buffer[3*i+1]=c.g;buffer[3*i+2]=c.b;
+    }
+    const s=item.data.segments,edge=[];
+    for(let i=0;i<s;i++)edge.push(i);
+    for(let j=0;j<s;j++)edge.push(j*(s+1)+s);
+    for(let i=s;i>0;i--)edge.push(s*(s+1)+i);
+    for(let j=s;j>0;j--)edge.push(j*(s+1));
+    for(let e=0;e<edge.length;e++){
+      const a=edge[e],b=edge[(e+1)%edge.length],start=originalCount+4*e;
+      for(const [k,src] of [[0,a],[1,a],[2,b],[3,b]]){
+        buffer[3*(start+k)]=buffer[3*src]*.67;
+        buffer[3*(start+k)+1]=buffer[3*src+1]*.67;
+        buffer[3*(start+k)+2]=buffer[3*src+2]*.67;
+      }
+    }
+    colors.needsUpdate=true;
   }
 }
 function updateClimateReadout(){
