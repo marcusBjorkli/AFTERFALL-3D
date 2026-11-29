@@ -1,0 +1,354 @@
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js';
+import {
+  EARTH_LAB_REV,EARTH_SEED,R,CHUNK_METERS,EDIT_TARGET_METERS,chooseSpawn,
+  createTangentFrame,directionFromTangent,worldToTangent,terrainSample,terrainHeight,
+  selectTiles,tileMesh,meshGroundY,profile,survey,continentalReliefSurvey,faceDirection,localMoveDelta
+} from './earth-model.mjs';
+import {buildEarthHydrology,drainageSummary} from './hydrology-model.mjs';
+
+const $=id=>document.getElementById(id);
+const boot=window.AFTERFALL_LOADING;
+if(!boot)throw new Error('Boot controller is unavailable');
+boot.advance('modules',22,'Grafikkmoduler lastet');
+const background=0xa9c1ce;
+let renderer,camera,scene,globeScene,globeCamera,globeMesh;
+let frame,spawn,player,globe=false,globeZoom=9,globeRot=0;
+let keys=new Set(),lookDrag=null,stickDrag=null,axes={x:0,z:0},runTouch=false,wire=false;
+const active=new Map();let queue=[],wanted=new Set(),fps=0,lastFrame=performance.now(),lastReplan=0,lastHUD=0;
+let built=0,disposed=0,maxBuildMs=0,pendingCollision=0,bootReady=false,diagnostic=null;
+const moveDebug={keydown:0,updates:0,blockedSlope:0,blockedUnloaded:0,lastIncline:null,lastInput:null};
+let hydro=null,hydroOverlay=null,hydroShown=false;
+const terrainMat=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:1,metalness:0});
+const fogColor=new THREE.Color(background);
+
+function paint(height){
+  const c=new THREE.Color();
+  if(height<0)return c.setRGB(.09,.25,.36);
+  if(height<20)return c.setRGB(.66,.59,.39);
+  if(height<350)return c.setRGB(.18,.36,.20).lerp(new THREE.Color(.33,.40,.22),Math.min(1,height/550));
+  if(height<1100)return c.setRGB(.28,.38,.24).lerp(new THREE.Color(.43,.40,.33),Math.min(1,(height-350)/750));
+  if(height<3100)return c.setRGB(.43,.40,.34).lerp(new THREE.Color(.59,.59,.57),Math.min(1,(height-1100)/2000));
+  return c.setRGB(.65,.66,.65).lerp(new THREE.Color(.93,.94,.94),Math.min(1,(height-3100)/2000));
+}
+function heightFromLocal(x,y,z){return Math.hypot(x,R+y,z)-R}
+function terrainGeometry(m){
+  const {vertices,indices,tile,segments}=m;
+  const n=vertices.length/3,v=[],colors=[],idx=Array.from(indices);
+  for(let i=0;i<n;i++){
+    const x=vertices[3*i],y=vertices[3*i+1],z=vertices[3*i+2];
+    v.push(x,y,z);const c=paint(heightFromLocal(x,y,z));colors.push(c.r,c.g,c.b);
+  }
+  // Crack suppression for different LODs (visual skirts, not collision).
+  const edge=[];
+  for(let i=0;i<segments;i++)edge.push(i);
+  for(let j=0;j<segments;j++)edge.push(j*(segments+1)+segments);
+  for(let i=segments;i>0;i--)edge.push(segments*(segments+1)+i);
+  for(let j=segments;j>0;j--)edge.push(j*(segments+1));
+  const depth=Math.min(55,Math.max(3,tile.size/55));
+  for(let i=0;i<edge.length;i++){
+    const a=edge[i],b=edge[(i+1)%edge.length],k=v.length/3;
+    // Dedicated skirt vertices avoid bending the normals of the walkable surface.
+    v.push(vertices[3*a],vertices[3*a+1],vertices[3*a+2]);
+    v.push(vertices[3*a],vertices[3*a+1]-depth,vertices[3*a+2]);
+    v.push(vertices[3*b],vertices[3*b+1],vertices[3*b+2]);
+    v.push(vertices[3*b],vertices[3*b+1]-depth,vertices[3*b+2]);
+    const ca=paint(heightFromLocal(vertices[3*a],vertices[3*a+1],vertices[3*a+2])).multiplyScalar(.67);
+    const cb=paint(heightFromLocal(vertices[3*b],vertices[3*b+1],vertices[3*b+2])).multiplyScalar(.67);
+    colors.push(ca.r,ca.g,ca.b,ca.r,ca.g,ca.b,cb.r,cb.g,cb.b,cb.r,cb.g,cb.b);
+    idx.push(k,k+2,k+1,k+1,k+2,k+3); // two side triangles
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));
+  g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  g.setIndex(idx);g.computeVertexNormals();
+  return g;
+}
+function contains(tile,x,z){return x>=tile.x-1e-5&&x<=tile.x+tile.size+1e-5&&z>=tile.z-1e-5&&z<=tile.z+tile.size+1e-5}
+function findGround(x,z){
+  let best=null,smallest=Infinity;
+  for(const {data} of active.values()){
+    if(data.tile.size>=smallest||!contains(data.tile,x,z))continue;
+    const y=meshGroundY(data,x,z);
+    if(y!==null){smallest=data.tile.size;best={y,size:smallest}}
+  }
+  return best;
+}
+function analyticGround(x,z){
+  const dir=directionFromTangent(frame,x,z);
+  return worldToTangent(frame,dir,terrainHeight(dir))[1];
+}
+function makeMesh(tile){
+  const started=performance.now(),data=tileMesh(frame,tile),geom=terrainGeometry(data);
+  const mesh=new THREE.Mesh(geom,terrainMat);
+  mesh.frustumCulled=true;mesh.material.wireframe=wire;
+  scene.add(mesh);active.set(tile.id,{data,mesh});built++;
+  maxBuildMs=Math.max(maxBuildMs,performance.now()-started);
+}
+function clearTiles(){
+  for(const {mesh} of active.values()){scene.remove(mesh);mesh.geometry.dispose();disposed++}
+  active.clear();queue=[];wanted.clear();
+}
+function planTiles(){
+  const list=selectTiles(player.x,player.z);
+  const ids=new Set(list.map(t=>t.id));wanted=ids;
+  for(const [id,r] of active)if(!ids.has(id)){scene.remove(r.mesh);r.mesh.geometry.dispose();active.delete(id);disposed++}
+  queue=list.filter(t=>!active.has(t.id)); // nearest + fine before distant
+  // Remove coarse overlap before refinement builds: matching leaves never overlap,
+  // but missing tiles temporarily show sky until their mesh is generated.
+}
+function processQueue(){
+  const started=performance.now();let done=0;
+  while(queue.length&&done<2&&performance.now()-started<8){
+    const t=queue.shift();if(!wanted.has(t.id)||active.has(t.id))continue;
+    makeMesh(t);done++;
+  }
+  if(!bootReady){
+    const nearby=[...wanted].filter(id=>{
+      const t=active.get(id)?.data.tile??queue.find(a=>a.id===id);
+      return t&&t.distance<100;
+    });
+    const completed=nearby.filter(id=>active.has(id)).length;
+    if(nearby.length){
+      boot.advance('terrain',Math.min(97,50+Math.floor(47*completed/nearby.length)),
+        'Genererer nærliggende terreng: '+completed+' / '+nearby.length+' områder');
+    }
+    if(nearby.length&&completed===nearby.length&&findGround(player.x,player.z)){
+      bootReady=true;
+      boot.complete('Lokalt terreng klart. Globalt terreng lastes videre dynamisk.');
+    }
+  }
+}
+function rebase(){
+  // Re-anchor CPU Float64 ECEF -> local frame before GPU coordinates grow.
+  const newDirection=directionFromTangent(frame,player.x,player.z);
+  frame=createTangentFrame(newDirection);player.x=0;player.z=0;
+  clearTiles();planTiles();
+}
+function updatePlayer(dt){
+  if(globe)return;
+  moveDebug.updates++;
+  let mx=0,mz=0;
+  if(keys.has('a'))mx-=1;if(keys.has('d'))mx+=1;
+  if(keys.has('w'))mz+=1;if(keys.has('s'))mz-=1;
+  mx+=axes.x;mz+=axes.z;
+  const len=Math.hypot(mx,mz);
+  if(len>.001){
+    moveDebug.lastInput={mx,mz,dt};
+    const speed=keys.has('shift')||runTouch?5:2.8;
+    const {dx:sx,dz:sz}=localMoveDelta(mx,mz,player.yaw,speed,dt);
+    const nextX=player.x+sx,nextZ=player.z+sz,ground=findGround(nextX,nextZ);
+    const here=findGround(player.x,player.z);
+    moveDebug.lastAttempt={x:player.x,z:player.z,nextX,nextZ,sx,sz,mx,mz,yaw:player.yaw,speed,cosYaw:Math.cos(player.yaw),sinYaw:Math.sin(player.yaw),here,ground,active:active.size,dt};
+    if(ground&&here){
+      const incline=(ground.y-here.y)/Math.max(1e-3,Math.hypot(sx,sz));
+      moveDebug.lastIncline=incline;
+      if(incline<1.0){player.x=nextX;player.z=nextZ}else moveDebug.blockedSlope++;
+    }else {pendingCollision++;moveDebug.blockedUnloaded++}
+  }
+  if(player.verticalOffset>0||player.verticalSpeed>0){
+    player.verticalSpeed-=9.81*dt;
+    player.verticalOffset+=player.verticalSpeed*dt;
+    if(player.verticalOffset<0){player.verticalOffset=0;player.verticalSpeed=0}
+  }
+  if(Math.hypot(player.x,player.z)>3400){rebase()}
+}
+function jump(){
+  if(globe||player.verticalOffset>0||!findGround(player.x,player.z))return;
+  player.verticalSpeed=Math.sqrt(2*9.81*1.1);
+  player.verticalOffset=.001;
+}
+function updateCamera(){
+  if(globe)return;
+  const foot=findGround(player.x,player.z);
+  const y=(foot?.y??analyticGround(player.x,player.z))+1.72+player.verticalOffset;
+  camera.position.set(player.x,y,player.z);
+  const cp=Math.cos(player.pitch);
+  camera.lookAt(camera.position.x+Math.sin(player.yaw)*cp,
+    camera.position.y+Math.sin(player.pitch),
+    camera.position.z+Math.cos(player.yaw)*cp);
+}
+function globeGeometry(){
+  const geom=new THREE.SphereGeometry(3,96,64);
+  const pos=geom.attributes.position,cols=new Float32Array(pos.count*3);
+  for(let i=0;i<pos.count;i++){
+    const d=new THREE.Vector3().fromBufferAttribute(pos,i).normalize();
+    const h=terrainSample([d.x,d.y,d.z]).heightMeters;
+    const c=paint(h);cols[3*i]=c.r;cols[3*i+1]=c.g;cols[3*i+2]=c.b;
+  }
+  geom.setAttribute('color',new THREE.BufferAttribute(cols,3));
+  return geom;
+}
+function ensureHydrologyOverlay(){
+  if(hydroOverlay||!globeMesh)return;
+  const started=performance.now();hydro=buildEarthHydrology(32,{riverMinAreaKm2:28000});
+  const positions=[];
+  for(const chain of hydro.drainage.riverChains){
+    const pts=chain.centerlineNodeIds;
+    for(let i=0;i<pts.length-1;i++){
+      const a=hydro.graph.nodes[pts[i]].direction;
+      const b=hydro.graph.nodes[pts[i+1]].direction;
+      for(const d of [a,b])positions.push(d[0]*3.035,d[1]*3.035,d[2]*3.035);
+    }
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  const lines=new THREE.LineSegments(g,new THREE.LineBasicMaterial({
+    color:0x7fd5fa,transparent:true,opacity:.9,depthTest:false
+  }));
+  const lakeVerts=[];
+  for(const lake of hydro.drainage.lakeBasins){
+    const v=lake.centerDirection;lakeVerts.push(v[0]*3.045,v[1]*3.045,v[2]*3.045);
+  }
+  const lg=new THREE.BufferGeometry();
+  lg.setAttribute('position',new THREE.Float32BufferAttribute(lakeVerts,3));
+  const lakes=new THREE.Points(lg,new THREE.PointsMaterial({
+    color:0x35b8e9,size:5,sizeAttenuation:false,depthTest:false
+  }));
+  const group=new THREE.Group();group.add(lines,lakes);globeMesh.add(group);
+  hydroOverlay=group;
+  $('report').textContent=JSON.stringify({hydrology:drainageSummary(hydro.drainage),
+    model:'Global coarse catchments only; no local water surfaces or waterfalls',
+    buildMs:Math.round(performance.now()-started)},null,2);
+}
+function setGlobe(flag){
+  globe=flag;
+  $('toggleGlobe').textContent=globe?'Tilbake til spiller':'Globus';
+  $('reticle').style.display=globe?'none':'block';
+  $('pad').style.opacity=globe?'0':'1';
+  if(globe&&!globeMesh){
+    globeMesh=new THREE.Mesh(globeGeometry(),new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}));
+    globeScene.add(globeMesh);
+  }
+  if(globe&&hydroShown)ensureHydrologyOverlay();
+}
+function resetPointerLook(e){if(lookDrag&&e.pointerId===lookDrag.id)lookDrag=null}
+function lookMove(dx,dy,sensitivity=.004){
+  player.yaw-=dx*sensitivity;
+  player.pitch=THREE.MathUtils.clamp(player.pitch-dy*sensitivity,-1.42,1.42);
+}
+function initInput(){
+  document.addEventListener('keydown',e=>{
+    if(e.target.matches('input,textarea,select'))return;
+    if(e.code==='Space'){if(!e.repeat)jump();e.preventDefault();return}
+    if(e.key.toLowerCase()==='v'&&!e.repeat){setGlobe(!globe);return}
+    keys.add(e.key.toLowerCase());moveDebug.keydown++;
+  });
+  document.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
+  window.addEventListener('blur',()=>keys.clear());
+  renderer.domElement.addEventListener('click',()=>{if(!globe&&matchMedia('(pointer:fine)').matches){try{const p=renderer.domElement.requestPointerLock?.();p?.catch?.(()=>{})}catch{}}});
+  document.addEventListener('mousemove',e=>{if(document.pointerLockElement===renderer.domElement&&!globe)lookMove(e.movementX,e.movementY,.002)});
+  const look=$('lookZone');
+  look.addEventListener('pointerdown',e=>{lookDrag={id:e.pointerId,x:e.clientX,y:e.clientY};look.setPointerCapture(e.pointerId);e.preventDefault()});
+  look.addEventListener('pointermove',e=>{if(!lookDrag||lookDrag.id!==e.pointerId)return;lookMove(e.clientX-lookDrag.x,e.clientY-lookDrag.y,.004);lookDrag.x=e.clientX;lookDrag.y=e.clientY;e.preventDefault()});
+  for(const event of ['pointerup','pointercancel','lostpointercapture'])look.addEventListener(event,resetPointerLook);
+  const pad=$('pad'),stick=$('stick');
+  function padMove(e){
+    const r=pad.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
+    const dx=e.clientX-cx,dy=e.clientY-cy,l=Math.max(1,Math.hypot(dx,dy)),k=Math.min(46,l)/l;
+    axes.x=dx/46*k;axes.z=-dy/46*k;
+    stick.style.transform='translate('+dx*k+'px,'+dy*k+'px)';
+  }
+  pad.addEventListener('pointerdown',e=>{stickDrag=e.pointerId;pad.setPointerCapture(e.pointerId);padMove(e);e.preventDefault()});
+  pad.addEventListener('pointermove',e=>{if(stickDrag===e.pointerId)padMove(e)});
+  function padStop(e){if(stickDrag===e.pointerId){stickDrag=null;axes={x:0,z:0};stick.style.transform=''}}
+  for(const event of ['pointerup','pointercancel','lostpointercapture'])pad.addEventListener(event,padStop);
+  $('jump').onclick=jump;
+  $('run').addEventListener('pointerdown',e=>{runTouch=true;e.currentTarget.setPointerCapture(e.pointerId)});
+  for(const event of ['pointerup','pointercancel','lostpointercapture'])$('run').addEventListener(event,()=>runTouch=false);
+  $('toggleGlobe').onclick=()=>setGlobe(!globe);
+  $('wire').onclick=()=>{wire=!wire;terrainMat.wireframe=wire};
+  $('hydro').onclick=()=>{
+    hydroShown=!hydroShown;
+    if(hydroShown){if(!globe)setGlobe(true);ensureHydrologyOverlay()}
+    if(hydroOverlay)hydroOverlay.visible=hydroShown;
+    $('hydro').textContent=hydroShown?'Skjul vannnett':'Hydrologi (globus)';
+  };
+  $('audit').onclick=()=>{
+    const s=survey(1024),near=findGround(player.x,player.z);
+    diagnostic={...profile(),survey:s,continentalRelief:continentalReliefSurvey(2048),hydrology:hydro?drainageSummary(hydro.drainage):null,tiles:{active:active.size,pending:queue.length},
+      player:{x:player.x,z:player.z,collisionFromMesh:!!near,collisionTileMeters:near?.size??null},
+      note:'Browser/WebGL appearance, streaming and collision require manual verification'};
+    $('report').textContent=JSON.stringify(diagnostic,null,2);
+  };
+}
+function animate(t){
+  const raw=t-lastFrame,last=performance.now(),dt=raw>1000?0:Math.min(.05,Math.max(0,raw/1000));lastFrame=t;
+  fps=fps*.92+(raw>0?1000/raw:.0)*.08;
+  if(!document.hidden){
+    if(!globe&&bootReady)updatePlayer(dt);
+    if(performance.now()-lastReplan>220){lastReplan=performance.now();planTiles()}
+    processQueue();updateCamera();
+    if(globe){
+      globeMesh.rotation.y+=dt*.09;
+      globeCamera.position.set(Math.sin(globeRot)*globeZoom,2.2,Math.cos(globeRot)*globeZoom);
+      globeCamera.lookAt(0,0,0);renderer.render(globeScene,globeCamera);
+    }else renderer.render(scene,camera);
+    if(t-lastHUD>400){
+      lastHUD=t;
+      const q=directionFromTangent(frame,player.x,player.z),s=terrainSample(q),g=findGround(player.x,player.z);
+      $('position').textContent=(globe?'Globus':'Spiller')+' · kote '+s.heightMeters.toFixed(1)+' m · '+s.relief;
+      $('metrics').textContent='Fysisk R: '+(R/1000).toLocaleString('nb-NO')+' km | seed '+EARTH_SEED+
+        '\nFPS: '+fps.toFixed(0)+' | aktive tiles: '+active.size+' | i kø: '+queue.length+
+        '\nLokale 64 m chunks: '+[...active.values()].filter(x=>x.data.tile.size===CHUNK_METERS).length+
+        '\nKollisjon: '+(g?'terrengtrekanter '+g.size+' m':'venter på nærmesh')+
+        '\nGenerert/frigjort: '+built+'/'+disposed+' | max byggesteg '+maxBuildMs.toFixed(1)+' ms';
+    }
+  }
+}
+try{
+  boot.advance('world',30,'Beregner planet og startområde');
+  spawn=chooseSpawn();frame=createTangentFrame(spawn.direction);
+  player={x:0,z:0,yaw:0,pitch:-.12,verticalSpeed:0,verticalOffset:0};
+  boot.advance('graphics',38,'Starter grafikkmotoren');
+  renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
+  renderer.domElement.addEventListener('webglcontextlost',event=>{
+    event.preventDefault();
+    renderer.setAnimationLoop(null);
+    boot.fail(new Error('Grafikkforbindelsen ble brutt. Last inn siden på nytt.'),'WEBGL_CONTEXT_LOST');
+  });
+  renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));
+  renderer.setSize(innerWidth,innerHeight);
+  renderer.outputColorSpace=THREE.SRGBColorSpace;
+  document.body.insertBefore(renderer.domElement,document.body.firstChild);
+  scene=new THREE.Scene();scene.background=fogColor;scene.fog=new THREE.FogExp2(fogColor,.00020);
+  const ambient=new THREE.HemisphereLight(0xe4f4ff,0x72805c,2.0);scene.add(ambient);
+  const sun=new THREE.DirectionalLight(0xfff1cc,2.5);sun.position.set(-2000,4000,1400);scene.add(sun);
+  camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.08,35000);
+  globeScene=new THREE.Scene();globeScene.background=new THREE.Color(0x06101b);
+  globeScene.add(new THREE.AmbientLight(0xffffff,.6));
+  const lamp=new THREE.DirectionalLight(0xffffff,2);lamp.position.set(8,5,7);globeScene.add(lamp);
+  globeCamera=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,.1,100);
+  initInput();planTiles();
+  boot.advance('terrain',50,'Forbereder terreng-chunks');
+  renderer.setAnimationLoop(t=>{
+    try{if(boot.state().status!=='failed')animate(t)}
+    catch(error){renderer.setAnimationLoop(null);boot.fail(error,'RENDER_LOOP')}
+  });
+  $('enter').onclick=()=>{$('start').hidden=true};
+  window.addEventListener('resize',()=>{
+    camera.aspect=innerWidth/innerHeight;globeCamera.aspect=camera.aspect;
+    camera.updateProjectionMatrix();globeCamera.updateProjectionMatrix();
+    renderer.setSize(innerWidth,innerHeight);
+  });
+  window.AFTERFALL_EARTH_LAB=Object.freeze({
+    getHydrologySummary:()=>hydro?drainageSummary(hydro.drainage):null,
+    getHydrologyBasins:()=>hydro?hydro.drainage.lakeBasins.map(b=>({
+      id:b.id,classification:b.classification,areaKm2:b.areaKm2,
+      waterLevelMeters:b.waterLevelMeters,maxDepthMeters:b.maxDepthMeters,
+      outlet:b.outlet,centerDirection:b.centerDirection})):[],
+    getRiverChainSummaries:()=>hydro?hydro.drainage.riverChains.map(r=>({
+      id:r.id,source:r.sourceNode,outlet:r.outletNode,reachCount:r.reachFromIds.length,
+      lengthKm:r.lengthKm,maxContributingAreaKm2:r.maxContributingAreaKm2})):[],
+    getMoveDiagnostics:()=>({...moveDebug,keys:Array.from(keys),globe,bootReady}),
+    probeGround:(x=0,z=0)=>{
+      const candidates=[...active.values()].filter(r=>contains(r.data.tile,x,z)).map(r=>({
+        tile:r.data.tile.id,size:r.data.tile.size,
+        xyz:[r.data.tile.x,r.data.tile.z],
+        groundY:meshGroundY(r.data,x,z)
+      }));
+      return {x,z,candidates,ground:findGround(x,z),analytic:analyticGround(x,z)};
+    },
+    revision:EARTH_LAB_REV,profile,survey,runAudit:()=>({profile:profile(),survey:survey(2048),activeTiles:active.size,collisionReady:!!findGround(player.x,player.z)}),
+    getPlayer:()=>({direction:directionFromTangent(frame,player.x,player.z),x:player.x,z:player.z}),getStreaming:()=>({active:active.size,pending:queue.length,built,disposed,maxBuildMs,fps})
+  });
+}catch(e){boot.fail(e,'ENGINE_INITIALIZATION');console.error(e)}
