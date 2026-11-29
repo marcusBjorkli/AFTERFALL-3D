@@ -66,6 +66,38 @@ function validInt(v,name,min,max){
   return v;
 }
 
+/** Follow the existing coarse Cube-Sphere receiver chain to its final
+ * ocean outlet. This is a basin TOPOLOGY reference, not a physical flux.
+ * A local region may be much smaller than a single global graph cell.
+ */
+export function traceGlobalCatchment(graph,drainage,sourceId){
+  if(!graph?.nodes||!drainage?.downstream||!drainage?.riverEdges)
+    throw TypeError('Global drainage graph required');
+  if(!Number.isInteger(sourceId)||sourceId<0||sourceId>=graph.nodes.length)
+    throw RangeError('Invalid global source');
+  const visible=new Set(drainage.riverEdges.map(e=>e.from));
+  const seen=new Set(),path=[];
+  let id=sourceId,firstMappedRiverNode=null;
+  while(id>=0){
+    if(seen.has(id))throw Error('Cycle in global receiver graph');
+    seen.add(id);path.push(id);
+    if(firstMappedRiverNode===null&&visible.has(id))firstMappedRiverNode=id;
+    if(path.length>graph.nodes.length)throw Error('Invalid global receiver chain');
+    const next=drainage.downstream[id];
+    if(next<0)break;
+    if(next>=graph.nodes.length)throw RangeError('Global receiver out of range');
+    id=next;
+  }
+  const outlet=graph.nodes[id];
+  if(outlet.elevation>0)throw Error('Global receiver does not reach sea');
+  return {
+    basinId:'GCB:'+EARTH_SEED+':'+id,
+    sourceNode:sourceId,oceanOutletNode:id,
+    coarseRouteNodes:path.length,firstMappedRiverNode,
+    resolution:'continental graph only'
+  };
+}
+
 /** All adjacent regions use ONE shared parent tangent frame and world grid.
  * Therefore their overlapping seam vertices refer to identical node IDs,
  * elevations, and ECEF directions rather than similar floating values.
@@ -131,6 +163,7 @@ export function buildCoupledRegionalHydrology(globalModel,{
     if(dot>best){best=dot;nearest=g.id}
   }
   const nearestNode=graph.nodes[nearest];
+  const globalCatchment=traceGlobalCatchment(graph,drainage,nearest);
   const next=drainage.downstream[nearest];
   const nextDirection=next>=0?graph.nodes[next].direction:null;
   const e=nextDirection?nextDirection.reduce((s,v,i)=>s+v*frame.east[i],0):0;
@@ -226,6 +259,7 @@ export function buildCoupledRegionalHydrology(globalModel,{
       fromDirection:v.direction,toDirection:target.direction,
       fromLocal:v.local,toLocal:target.local,
       fromRegion,toRegion,crossesRegion:crosses,
+      globalCatchmentCandidateId:globalCatchment.basinId,
       riverClass,upstreamLandCells:landCells[id],
       contributingAreaKm2:landAreaM2[id]/M2_PER_KM2,
       waterHeadMeters:spill[id],receiverWaterHeadMeters:spill[receiver],
@@ -265,6 +299,7 @@ export function buildCoupledRegionalHydrology(globalModel,{
         nodeIds.push(row*side+col);
     patches.push({
       id:regionKey({x:rx,z:rz}),x:rx,z:rz,
+      globalCatchmentCandidateId:globalCatchment.basinId,
       cellCount:cellsPerRegion**2,nodeIds,
       leftBorder:nodeIds.filter(id=>nodes[id].col===left),
       rightBorder:nodeIds.filter(id=>nodes[id].col===left+cellsPerRegion),
@@ -276,6 +311,7 @@ export function buildCoupledRegionalHydrology(globalModel,{
   const summary={
     revision:COUPLING_REV,seed:EARTH_SEED,
     globalParentNode:nearest,globalParentReceiver:next,
+    globalCatchment,
     globalParentGridKm:graph.nominalCellMeters/1000,
     globalOutletGuidance:outletSide,
     globalGuidanceIsAdvisory:true,
