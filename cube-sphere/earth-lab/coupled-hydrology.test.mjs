@@ -20,6 +20,7 @@ test('HG01: 4 adjacent regions share exactly the same seam node IDs and heights'
   assert.ok(s.clusterId.startsWith('RCG:206414:'));
   assert.equal(new Set(model.patches.map(p=>p.id)).size,4);
   assert.equal(s.sharedGridNodes,33*33);
+  assert.equal(s.dryAreaKm2,256,'half-weighted outer vertices must equal 4 x 8km x 8km');
   assert.equal(s.boundariesMatchedWithinCluster,true);
   assert.equal(s.adjacentClustersMatched,false);
   assert.equal(s.internalSeamTerminals,0);
