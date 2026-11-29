@@ -50,7 +50,7 @@ jobs:
         run: node --test cube-sphere/earth-lab/polar-seasonal-lighting.test.mjs
       - name: H5 climate-forced monthly runoff and cross-cluster mass conservation
         run: node --test cube-sphere/earth-lab/climate-hydrology-h5.test.mjs
-      - name: H5.1 nested 512 to 128 to 32 km catchment inflows, conservation and first-entry ports
+      - name: H5.1 nested 2048 to 512 to 128 to 32 km catchment inflows and conservation
         run: node --test cube-sphere/earth-lab/watershed-inflow-h51.test.mjs
       - name: Windows-safe ES module HTTP server tests
         run: node --test scripts/earth-lab-server.test.cjs

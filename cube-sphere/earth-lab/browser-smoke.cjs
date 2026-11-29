@@ -300,10 +300,17 @@ const assert=require('node:assert/strict');
   assert.ok(nested.outerToContinental.annualInflowM3>0);
   await page.locator('#hydroMap').click({position:{x:580,y:460}});
   assert.match(await page.locator('#mapProbe').textContent(),/beregningsområde 2048 km/);
+  await page.locator('#inspectFocus').click();
+  assert.equal(await page.locator('#hud').isVisible(),false);
+  assert.equal(await page.locator('#inspectFocus').getAttribute('aria-pressed'),'true');
   if(process.platform!=='win32')await page.screenshot({
     path:'diagnostic-output/earth-continental-runoff-2048km-h51.png'});
   await page.locator('#fluxDomain').selectOption('512');
   assert.match(await page.locator('#mapStats').textContent(),/512 × 512 km/);
+  if(process.platform!=='win32')await page.screenshot({
+    path:'diagnostic-output/earth-continental-inlets-512km-h51.png'});
+  await page.locator('#inspectFocus').click();
+  assert.equal(await page.locator('#hud').isVisible(),true);
   await page.locator('#fluxDomain').selectOption('128');
   assert.match(await page.locator('#mapStats').textContent(),/128 × 128 km/);
   await page.locator('#fluxDomain').selectOption('32');

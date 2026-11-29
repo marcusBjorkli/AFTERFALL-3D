@@ -50,6 +50,8 @@ h1{font-size:16px;margin:0 0 3px}small{color:#bfd0c9}p{margin:4px 0}button{paddi
 width:min(330px,calc(100vw - 20px));padding:14px 16px;background:#102720f2;
 border:1px solid #8bc1ae;border-radius:12px;line-height:1.5;box-shadow:0 8px 30px #09151466}
 #inspectionPanel[hidden]{display:none}
+body.is-map-focus #hud{display:none}
+body.is-map-focus #inspectionPanel{width:min(310px,calc(100vw - 20px))}
 #inspectionPanel{max-height:calc(100vh - 20px);overflow-y:auto;overscroll-behavior:contain}
 #inspectionPanel strong{font-size:15px;display:block;margin-bottom:6px}
 #inspectionPanel small{display:block}
@@ -112,6 +114,7 @@ body.is-inspecting #pad,body.is-inspecting #lookZone,body.is-inspecting #jump,bo
 <aside id="inspectionPanel" hidden aria-label="Hydrologisk inspeksjonsmodus">
 <strong>🔎 Hydrologisk inspeksjon · H.5.1</strong>
 <small>2D topografisk analyse / 3D oversikt • foreløpige løp, ikke fysiske vannflater</small>
+<div><button id="inspectFocus" type="button" aria-pressed="false">◱ Kartfokus (skjul venstre panel)</button></div>
 <div><button id="inspectMap" aria-pressed="false">🗺️ Hydrologi</button><button id="inspectClimate" aria-pressed="false">🌱 Biomkart</button><button id="inspectFlux" aria-pressed="false">💧 Tilrenning H.5.1</button><button id="inspect3D" aria-pressed="true">3D-visning</button></div>
 <div id="fluxMapOptions" hidden>
 <label for="fluxDomain">Undersøk beregningsområde (hierarkisk)</label>

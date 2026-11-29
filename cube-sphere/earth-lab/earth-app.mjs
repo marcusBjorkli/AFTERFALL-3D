@@ -637,6 +637,21 @@ function renderClimateFluxInspection(ctx,w,h,ignoredLocalMap){
       (k<2?-1:1)*map.half*.5);
     ctx.fillText('K'+k,point.x,point.y);
   }
+  if(spanKm>32){
+    // The actual embedded child footprint, not a fabricated watershed
+    // boundary. This makes 2048→512→128→32 resolution tiers readable.
+    const innerHalf=spanKm*1000/8;
+    const nw=layout.project(-innerHalf,innerHalf),
+      se=layout.project(innerHalf,-innerHalf);
+    ctx.strokeStyle='#f8d575';ctx.lineWidth=2.4;
+    ctx.setLineDash([5,4]);
+    ctx.strokeRect(nw.x,nw.y,se.x-nw.x,se.y-nw.y);
+    ctx.setLineDash([]);
+    ctx.textAlign='center';ctx.fillStyle='#fff0ba';
+    ctx.font='bold 12px system-ui';
+    ctx.fillText('Neste modell: '+(spanKm/4)+' km',
+      (nw.x+se.x)/2,nw.y-6);
+  }
   if(showH51Inlets&&nestedInflow){
     // Only first-contact ports matched to real shared border node IDs.
     // Pale rings = potential coarse receiver crossing, cyan = modeled
@@ -810,6 +825,9 @@ function setInspection(flag){
     $('inspect').textContent='🔎 Inspeksjonsmodus';
     $('coupled').textContent=coupledShown?'Skjul regionalt nett':'Koblede regioner';
     document.body.classList.remove('is-inspecting');
+    document.body.classList.remove('is-map-focus');
+    $('inspectFocus').setAttribute('aria-pressed','false');
+    $('inspectFocus').textContent='◱ Kartfokus (skjul venstre panel)';
     $('coupled').disabled=false;
     keys.clear();
     planTiles();
@@ -964,6 +982,12 @@ function initInput(){
   setSolarHour(12);
   $('wire').onclick=()=>{wire=!wire;terrainMat.wireframe=wire};
   $('inspect').onclick=()=>setInspection(!inspector.active);
+  $('inspectFocus').onclick=()=>{
+    const focused=document.body.classList.toggle('is-map-focus');
+    $('inspectFocus').setAttribute('aria-pressed',String(focused));
+    $('inspectFocus').textContent=focused?
+      '▣ Vis venstre panel':'◱ Kartfokus (skjul venstre panel)';
+  };
   $('inspectMap').onclick=()=>setInspectionMapTheme('hydrology');
   $('inspectClimate').onclick=()=>setInspectionMapTheme('biome');
   $('inspectFlux').onclick=()=>setInspectionMapTheme('flux');
