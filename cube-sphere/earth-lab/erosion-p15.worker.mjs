@@ -1,4 +1,4 @@
-/* AFTERFALL P1.5.3 – global boundary flow audit + triple-nested erosion
+/* AFTERFALL P1.5.4 – source-aware global Q + distributed terrain
  * pilot. H.5.2.1 produces the SAME 250m receiver graph and modelled
  * monthly discharge used to inspect rivers. Erosion only returns a preview
  * and a sediment ledger: production terrain is NOT modified until full
@@ -10,6 +10,7 @@ import {buildPlanetaryClimateHydrology} from './planetary-hydrology-h51.mjs';
 import {buildGlobalHydrologyCoupling} from './global-hydrology-coupling-p151.mjs';
 import {buildPlanetaryBoundaryGates}
  from './planetary-boundary-gates-p153.mjs';
+import {auditRunoffSourceOwnership} from './runoff-ownership-p154.mjs';
 import {buildH521ErosionPilot,erosionPilotSample}
   from './erosion-generator.mjs';
 import {directionFromTangent,createTangentFrame,preErosionTerrainHeight}
@@ -39,7 +40,7 @@ self.addEventListener('message',({data})=>{
      planetaryCoupling=buildGlobalHydrologyCoupling(calibratedGraph,planetaryModel);
    }
    const erosionAnchor=data.globalInletReference===true?
-     calibratedGraph.graph.nodes[2537].direction:
+     calibratedGraph.graph.nodes[2939].direction:
      data.wetReference===true?
        calibratedGraph.graph.nodes[2973].direction:data.anchorDirection;
    if(data.wetReference===true&&
@@ -59,6 +60,10 @@ self.addEventListener('message',({data})=>{
      calibratedGraph,planetaryModel,planetaryCoupling,{
        anchorDirection:erosionAnchor,heightAt:preErosionTerrainHeight
      });
+   self.postMessage({type:'erosionStage',
+     stage:'P1.5.4: reviderer vannføringskilder uten regional dobbeltelling'});
+   const ownership=auditRunoffSourceOwnership(
+     calibratedGraph,planetaryModel,planetaryCoupling,boundary);
    self.postMessage({type:'erosionStage',
      stage:'Kobler månedsvannføring og D8 til fysisk erosjonsmodell'});
    const field=buildH521ErosionPilot(h,{month:data.month,
@@ -86,6 +91,24 @@ self.addEventListener('message',({data})=>{
    const audit=planetaryCoupling.summary;
    const result={
      summary:field.summary,
+     runoffOwnership:{
+       revision:ownership.summary.revision,
+       coarseCellKm:ownership.summary.globalGraphNominalCellKm,
+       exclusionDistanceKm:ownership.summary.exclusionDistanceKm,
+       provenExternalLandNodes:ownership.summary.eligibleOutsideLandSourceNodes,
+       ambiguousSourceNodes:ownership.summary.ambiguousLandSourceNodes,
+       globalBoundaryGates:ownership.summary.geodeticGateCandidates,
+       all12MonthsConserved:ownership.summary.all12MonthsConserved,
+       externalSourceImportedAtMostOnce:ownership.summary.eachExternalSourceImportedAtMostOnce,
+       sourceOwnershipDisjoint:ownership.summary.globalToRegionalFlowProvenanceAudited,
+       coarseSourceCellsResolved:ownership.summary.coarseRainfallFootprintExactlyKnown,
+       localPhysicalGateValidated:ownership.summary.highResolutionGateReceiverValidated,
+       importedToRegionalRunoff:ownership.summary.globalRunoffInjectedIntoRegionalModel,
+       globallyDownscaled:ownership.summary.authoritativeDownscalingComplete,
+       month:ownership.atMonth(data.month),
+       gates:ownership.gateReport(data.month).slice(0,50),
+       warning:ownership.summary.warning
+     },
      planetaryBoundary:{
        revision:boundary.summary.revision,
        coarseNodesInside:boundary.summary.canonicalGlobalNodesInside,

@@ -37,22 +37,43 @@ const port=Number(process.env.EARTHLAB_TEST_PORT||38748);
      const state=window.AFTERFALL_EARTH_LAB?.getErosionPilotStatus?.();
      return state?.state==='ready'||state?.state==='error';
    },null,{timeout:240000,polling:1000});
+   // Global geometry is built lazily: actually enter globe mode before
+   // asserting sampling resolution and radial landform variation.
+   await page.evaluate(()=>document.getElementById('toggleGlobe').click());
+   await page.waitForFunction(()=>
+     window.AFTERFALL_EARTH_LAB?.getGlobeReliefPreview()?.sampledGlobeVertices>0,
+     null,{timeout:90000});
    const out=await page.evaluate(()=>{
      const a=window.AFTERFALL_EARTH_LAB;
      return {status:a.getErosionPilotStatus(),
        global:a.getGlobalHydrologyCoupling(),
        regional:a.getRegionalHydrologyHandoff(),
        boundary:a.getPlanetaryBoundaryGates(),
+       ownership:a.getRunoffOwnershipAudit(),
+       terrain:a.runGlobalTerrainCoverage(),
+       globe:a.getGlobeReliefPreview(),
        summary:a.getErosionPilotSummary(),
        cross:a.getErosionPilotCrossSection(),
        profile:a.profile(),
        fov:a.getFirstPersonCamera().verticalDegrees};
    });
    assert.equal(out.status.state,'ready',JSON.stringify(out.status));
-   assert.equal(out.summary.revision,'AF.EG.P1.5.3');
+   assert.equal(out.summary.revision,'AF.EG.P1.5.4');
    assert.equal(out.summary.integration,'H.5.2.1 nested monthly modeled discharge');
    assert.equal(out.summary.hierarchicalRegionalFluxVerified,true);
    assert.equal(out.boundary.revision,'AF.HYDRO.P1.5.3.PLANET-GATES');
+   assert.equal(out.ownership.revision,'AF.HYDRO.P1.5.4.SOURCE-OWNERSHIP');
+   assert.ok(out.ownership.provenExternalLandNodes>0);
+   assert.equal(out.ownership.all12MonthsConserved,true);
+   assert.equal(out.ownership.importedToRegionalRunoff,false);
+   assert.equal(out.ownership.globallyDownscaled,false);
+   assert.ok(out.ownership.month.relativeMassClassificationError<1e-9);
+   assert.equal(out.terrain.revision,'AF.TERRAIN.COVERAGE.P1.5.4');
+   assert.ok(out.terrain.geologicalLandCoverageFraction>.80);
+   assert.ok(out.terrain.strongRegionalReliefFraction>.50);
+   assert.ok(out.terrain.geologicalElevationSpreadP10P90Meters>300);
+   assert.ok(out.globe.sampledGlobeVertices>25000);
+   assert.ok(out.globe.radialReliefDisplayed>.01);
    assert.equal(out.boundary.authoritative250mRivers,false);
    assert.equal(out.boundary.sourceOwnershipResolved,false);
    assert.equal(out.boundary.importedInto256KmModel,false);
@@ -102,7 +123,7 @@ const port=Number(process.env.EARTHLAB_TEST_PORT||38748);
    assert.equal(out.fov,55);
    assert.equal(out.profile.planet.radiusMeters,6371000);
    assert.deepEqual(errors,[]);
-   console.log('P1.5.3 PLANETARY H51 BOUNDARY GATE WORKER PASS',JSON.stringify({
+   console.log('P1.5.4 GLOBAL RELIEF + SOURCE OWNERSHIP WORKER PASS',JSON.stringify({
      channelReaches:out.summary.channelReaches,incisedNodes:out.summary.incisedNodes,
      maxIncisionMeters:out.summary.maxIncisionMeters,
      sedimentBudgetRelativeError:out.summary.sedimentBudgetRelativeError,

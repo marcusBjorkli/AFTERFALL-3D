@@ -29,6 +29,7 @@ import {globalReliefDiagnostics,GLOBAL_RELIEF_PROVINCES} from './global-relief-p
 import {globalProvinceView,GLOBAL_PROVINCE_VIEWS_REV} from './global-province-views.mjs';
 import {TERRAIN_LOD_SEAMS_REV,terrainLodSegments,buildTerrainSeamPlan,stitchTerrainTileBorders} from './terrain-lod-seams.mjs';
 import {coherentPlanetNoise} from './terrain-generator.mjs';
+import {auditGlobalTerrainCoverage} from './global-terrain-coverage-p154.mjs';
 import {CLIFF_SURFACE_REV,cliffTileMetrics,refinedCliffSegments,
   physicalTerrainNormal,exposedRockWeight} from './cliff-surface-refinement.mjs';
 
@@ -58,7 +59,7 @@ let h52Worker=null,h52Result=null,h52Anchor=null;
 let h521Worker=null,h521Result=null,h521Anchor=null,h521ReferenceMode=false;
 let h522Worker=null,h522Result=null,h522Anchor=null,h522Overlay=null,h522Shown=false;
 let h522Status={state:'idle',stage:'Ikke startet',error:null};
-let pipelineAuditResult=null;
+let pipelineAuditResult=null,globalTerrainCoverage=null;
 let mountainViewIndex=0,mountainViewStatus={state:'idle',message:'Velg fjellmassiv'};
 let h521Status={state:'idle',stage:'Ikke startet',error:null};
 let h52Status={state:'idle',stage:'Ikke startet',error:null};
@@ -479,8 +480,12 @@ function updateCamera(){
     camera.position.z+Math.cos(player.yaw)*cp);
 }
 function globeGeometry(){
-  // Higher angular sampling reveals the new climatic zones and both poles.
-  const geom=new THREE.SphereGeometry(3,128,96);
+  // Physical continental relief spans 50–3000km: the original 128×96
+  // globe undersampled many folded uplands between mountain provinces.
+  // Preserve lighter geometry on touch devices for mobile WebGL budgets.
+  const touch=window.matchMedia?.('(pointer: coarse)')?.matches??false;
+  const compact=touch||window.innerWidth<800;
+  const geom=new THREE.SphereGeometry(3,compact?128:192,compact?96:144);
   const pos=geom.attributes.position,cols=new Float32Array(pos.count*3);
   for(let i=0;i<pos.count;i++){
     const d=new THREE.Vector3().fromBufferAttribute(pos,i).normalize();
@@ -966,6 +971,29 @@ function requestH522(){
 
 let erosionPilotWorker=null,erosionPilotResult=null;
 let erosionPilotStatus={state:'idle',stage:'Ikke startet',error:null};
+function runGlobalTerrainCoverage(){
+  const el=$('terrainCoverageInfo');
+  try{
+    globalTerrainCoverage=auditGlobalTerrainCoverage(2700);
+    const c=globalTerrainCoverage;
+    if(el){
+      el.hidden=false;
+      el.textContent='P1.5.4 · GLOBALT FYSISK TERRENG'+
+        '\nLand utenfor fjellprovinser: '+c.nonMountainLandSamples+
+        ' prøver · målt geologisk dekning '+
+        (100*c.geologicalLandCoverageFraction).toFixed(1)+' %'+
+        '\nBetydelig regionalt relieff: '+
+        (100*c.strongRegionalReliefFraction).toFixed(1)+' %'+
+        '\nHøyde på land: '+c.minimumLandMeters.toFixed(1)+' til '+
+        c.maximumLandMeters.toFixed(1)+' moh.'+
+        '\nLavland utenfor fjellområder (P10–P90): '+
+        c.geologicalElevationSpreadP10P90Meters.toFixed(0)+' m'+
+        '\nFysiske høyder er felles for globe, førsteperson og kollisjon.'+
+        ' Fremtidig hydrologisk erosjon er fortsatt separat.';
+    }
+  }catch(err){if(el){el.hidden=false;el.textContent='Terrengkontroll feilet: '+String(err)}}
+  return globalTerrainCoverage;
+}
 function updateErosionPilotDisplay(){
   const el=$('erosionInfo');
   if(!el)return;
@@ -980,7 +1008,14 @@ function updateErosionPilotDisplay(){
     const g=erosionPilotResult.globalCoupling;
     const b=erosionPilotResult.regionalHandoff;
     const c=erosionPilotResult.planetaryBoundary;
-    el.textContent='P1.5.3 · ErosionGenerator – planetariske innløpskandidater'+
+    const o=erosionPilotResult.runoffOwnership;
+    el.textContent='P1.5.4 · ErosionGenerator – kilde-eierskap + global terrengkontroll'+
+      '\nKilder sikkert utenfor region: '+o.provenExternalLandNodes+
+      ' · overlappende/usikre: '+o.ambiguousSourceNodes+
+      '\nGlobal Q inn (modell): '+(o.month.allGlobalIncomingM3/1e6).toFixed(2)+
+      ' mill. m³; fjernt oppstrøms '+(o.month.firstEntryOutsideOnlyM3/1e6).toFixed(2)+
+      ' mill. m³; uavklart '+(o.month.withheldUnprovenOwnershipM3/1e6).toFixed(2)+' mill. m³'+
+      '\nGlobal→lokal Q faktisk importert: NEI (venter høydetilpasset receiver-tilordning).'+
       (erosionPilotResult.globalInletReference?' · GLOBALT INNLØPSFELT':'')+
       '\nH.5.1 → 256 km: '+c.enteringEdges+' innløp, '+c.outgoingEdges+
       ' utløp; '+c.candidateInletCount+' geodetisk matchede 2km porter'+
@@ -1029,12 +1064,13 @@ function requestErosionPilot(options={}){
           globalCoupling:data.globalCoupling,
           regionalHandoff:data.regionalHandoff,
           planetaryBoundary:data.planetaryBoundary,
+          runoffOwnership:data.runoffOwnership,
           crossSection:data.crossSection,
           anchorDirection:data.anchorDirection,durationMs:data.durationMs,
           wetReference:Boolean(data.wetReference),
           globalInletReference:Boolean(data.globalInletReference)
         };
-        erosionPilotStatus={state:'ready',stage:'H.5.1 global grensekryssing kontrollert · Q-import avventer klimapartisjon',error:null};
+        erosionPilotStatus={state:'ready',stage:'P1.5.4 Q-kildeeierskap revidert · import avventer sikker finmasket receiver',error:null};
       }else if(data?.type==='erosionError'){
         erosionPilotStatus={state:'error',stage:'Modellen feilet',error:data.message};
       }
@@ -1797,6 +1833,7 @@ function initInput(){
   for(const event of ['pointerup','pointercancel','lostpointercapture'])$('run').addEventListener(event,()=>runTouch=false);
   $('toggleGlobe').onclick=()=>setGlobe(!globe);
   $('pipelineAudit').onclick=runPipelineAudit;
+  $('terrainCoverage').onclick=runGlobalTerrainCoverage;
   $('erosionPilot').onclick=()=>requestErosionPilot();
   $('erosionPilotWet').onclick=()=>requestErosionPilot({wetReference:true});
   $('erosionPilotGlobal').onclick=()=>requestErosionPilot({globalInletReference:true});
@@ -2029,6 +2066,9 @@ try{
     getGlobalHydrologyCoupling:()=>erosionPilotResult?.globalCoupling??null,
     getRegionalHydrologyHandoff:()=>erosionPilotResult?.regionalHandoff??null,
     getPlanetaryBoundaryGates:()=>erosionPilotResult?.planetaryBoundary??null,
+    getRunoffOwnershipAudit:()=>erosionPilotResult?.runoffOwnership??null,
+    runGlobalTerrainCoverage,
+    getGlobalTerrainCoverage:()=>globalTerrainCoverage,
     getErosionPilotCrossSection:()=>erosionPilotResult?.crossSection??[],
     requestErosionPilot,
     getPipelineAudit:()=>pipelineAuditResult,

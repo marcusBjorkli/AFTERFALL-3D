@@ -12,14 +12,14 @@ import {BIOME_GENERATOR_PROFILE,biomeForClimate} from './biome-generator.mjs';
 import {RIVER_GENERATOR_PROFILE,riverGeneratorState} from './river-generator.mjs';
 import {VEGETATION_GENERATOR_PROFILE,vegetationForBiome} from './vegetation-generator.mjs';
 
-export const WORLD_PIPELINE_REV='AF.WORLD.PIPELINE.P1.5.3';
+export const WORLD_PIPELINE_REV='AF.WORLD.PIPELINE.P1.5.4';
 export const GENERATOR_ORDER=Object.freeze([
   'TerrainGenerator','ErosionGenerator','RiverGenerator','ClimateGenerator',
   'BiomeGenerator','VegetationGenerator'
 ]);
 export const GENERATOR_STAGES=Object.freeze([
-  {id:'TerrainGenerator',status:'active',output:'Global relief: 3 continental regions, 18 geological provinces, local tectonic scarps and Everest-class massif (no river incision)'},
-  {id:'ErosionGenerator',status:'planetary-gates-unresolved-source-ownership',output:'P1.5.3 H.5.1 coarse great-circle Q across 256km geodetic land-gate candidates + 256→128→32km regional Q; coarse/fine rainfall-source overlap NOT resolved; no physical excavation.'},
+  {id:'TerrainGenerator',status:'active-global-coverage',output:'P1.5.4 physical distributed continental relief on all land plus 18 named geological provinces, diverse nonparallel massifs, high valleys and Everest-class summit. Still pre-hydraulic erosion.'},
+  {id:'ErosionGenerator',status:'source-attribution-audited-no-global-import',output:'P1.5.4 provenance of H.5.1 distant upgradient sources distinguished from ambiguous coarse/local rainfall for 12 months; Q is not yet injected into 2km regional climate and no physical erosion.'},
   {id:'RiverGenerator',status:'diagnostic',output:'250 m receiver and rainfall-fed H.5.2.2 diagnostic corridors'},
   {id:'ClimateGenerator',status:'active-provisional',output:'H.5 precipitation, temperature and hydrology forcing'},
   {id:'BiomeGenerator',status:'active-provisional',output:'B.2 climate categories and render palette'},
@@ -96,7 +96,7 @@ export function auditGenerationPipeline({
   vegetation:{...vegetation,implemented:false,placeholder:true,treesSpawned:0,
     revision:VEGETATION_GENERATOR_PROFILE.revision},
   physicallyConsistentTopography:true,
-  caveat:'Planetary H.5.1 Q is now audited through exact 256km boundary arc crossings and matched to candidate 2km land gates. Global coarse source-cell area overlaps local climate production, so DO NOT inject Q or modify global terrain until provenance is reconciled.'
+  caveat:'TerrainGenerator now provides global deterministic pre-erosion geologic relief to render, collision and hydrology. Coarse H.5.1 runoff source attribution is audited, but local 2km receiver geometry and coarse cell footprint ownership remain unverified; no global Q injection or hydrologic incision yet.'
  };
 }
 export function pipelineContractCheck(report){

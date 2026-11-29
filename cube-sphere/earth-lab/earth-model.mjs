@@ -4,6 +4,7 @@
  */
 import {EARTH_SIZE_REFERENCE} from '../planet-scale.mjs';
 import {terrainGeneratorHeight,MAX_TERRAIN_ELEVATION_METERS} from './terrain-generator.mjs';
+import {distributedLandRelief} from './distributed-landforms-p154.mjs';
 import {applyErosionHeight} from './erosion-generator.mjs';
 import {mountainReliefSample,MOUNTAIN_MASSIFS,MOUNTAIN_GENERATOR_REV} from './mountain-generator.mjs';
 
@@ -150,6 +151,15 @@ export function preErosionTerrainSample(dInput){
   const mountains=mountainReliefSample(d);
   const uplift=mountains.totalMeters;
   h+=inland*uplift;
+  // P1.5.4: geological relief exists on EVERY dry continent, not just
+  // a handful of named mountain provinces. Keep major massifs/Everest
+  // dominant; fade gentle global structures near coast and steep summits.
+  const distributed=distributedLandRelief(d);
+  // Do not move the Everest-class apex or existing steep massif tops.
+  // Full distributed geology still covers every lowland/upland outside them.
+  const massifFade=1-smooth((uplift-1000)/2500);
+  const distributedUpliftMeters=inland*massifFade*distributed.meters;
+  h+=distributedUpliftMeters;
   h=Math.max(1,Math.min(MAX_TERRAIN_ELEVATION_METERS,h));
   h=terrainGeneratorHeight(d,h);
   const relief=h>=1800?'high-mountain':h>=850?'highland':h>=420?'hills':'lowland';
@@ -164,7 +174,11 @@ export function preErosionTerrainSample(dInput){
     provinceContinentId:mountains.provinceContinentId,
     provinceUpliftMeters:mountains.provinceUpliftMeters,
     provinceRidgeMeters:mountains.provinceRidgeMeters,
-    provinceValleyMeters:mountains.provinceValleyMeters};
+    provinceValleyMeters:mountains.provinceValleyMeters,
+    distributedUpliftMeters,
+    distributedBroadMeters:distributed.broadMeters,
+    distributedRidgeMeters:distributed.ridgeMeters,
+    distributedTroughMeters:distributed.troughMeters};
 }
 export function preErosionTerrainHeight(d){
   return preErosionTerrainSample(d).heightMeters;

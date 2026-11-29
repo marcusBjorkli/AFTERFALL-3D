@@ -1,9 +1,9 @@
-/* AFTERFALL TerrainGenerator P1 — shared Earth-size subregional relief.
+/* AFTERFALL TerrainGenerator P1.5.4 — shared Earth-size subregional relief.
  * Deterministic planet-space (ECEF unit direction) noise, not local chunk
  * coordinates, so terrain is continuous across ALL cube-face/chunk borders.
  * This supplements, never re-seeds or replaces, existing continental belts.
  */
-export const TERRAIN_GENERATOR_REV='AF.TG.P1.4';
+export const TERRAIN_GENERATOR_REV='AF.TG.P1.5.4';
 export const TERRAIN_GENERATOR_SEED=206414;
 // Real Earth-scale vertical relief. This is physical, not globe display scale.
 export const MAX_TERRAIN_ELEVATION_METERS=9000;
@@ -33,7 +33,7 @@ export function coherentPlanetNoise(direction,frequency,salt=0){
 }
 /** Adds visible but dimensionally modest multi-scale lowland/hill relief.
  * Frequencies are angular-scale samples on the real R=6371 km sphere;
- * wavelengths are approximately 19km, 6.6km, 2.3km, 0.7km.
+ * wavelengths are approximately 121km, 42km, 15km, 4.5km.
  * Coast gates ensure continuous, positive dry land and no ocean change.
  */
 export function terrainDetailMeters(direction,baseElevationMeters){
@@ -59,8 +59,9 @@ export const TERRAIN_GENERATOR_PROFILE=Object.freeze({
  cubeFaceContinuous:true,
  realRadiusMeters:6371000,
  maxPhysicalElevationMeters:MAX_TERRAIN_ELEVATION_METERS,
- nearDetailMinWavelengthMeters:700,
- nearDetailMaxWavelengthMeters:20000,
+ nearDetailMinWavelengthMeters:4500,
+ nearDetailMaxWavelengthMeters:121000,
+ continuousDistributedContinentalGeology:true,
  waterSurfaceGenerated:false,
  coastalLandDry:true
 });

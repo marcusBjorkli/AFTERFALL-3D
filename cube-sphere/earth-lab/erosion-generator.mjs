@@ -1,4 +1,4 @@
-/* AFTERFALL P1.5.3 – global-to-local gate audit, flow-guided regional erosion.
+/* AFTERFALL P1.5.4 – globally attributed runoff + distributed pre-erosion relief.
  *
  * Hydrology FIRST: consume a pre-erosion, acyclic D8 priority-flood receiver
  * graph. Source incision is constrained by upstream catchment and hydraulic
@@ -9,8 +9,8 @@
  * It cannot silently change the globe, coastline, player collision or the
  * existing H.5.2.1 river network. No fake noise-only river channels.
  */
-export const EROSION_GENERATOR_REV='AF.EG.P1.5.3';
-export const EROSION_STATUS='planetary-gate-geodesic-audited-source-overlap-pending';
+export const EROSION_GENERATOR_REV='AF.EG.P1.5.4';
+export const EROSION_STATUS='planetary-runoff-source-provenance-audited-gate-import-blocked';
 const finite=Number.isFinite;
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 const smooth=x=>{const u=clamp(x);return u*u*(3-2*u)};
@@ -241,6 +241,9 @@ export const EROSION_GENERATOR_PROFILE=Object.freeze({
  threeTierRegionalInletsVerified:true,
  planetaryBoundaryCandidateAuditImplemented:true,
  globalCoarseTo2KmRunoffOwnershipResolved:false,
+ conservativeFirstEntrySourceAuditImplemented:true,
+ farOutsideSourceProvenanceCalculated:true,
+ coarseCellAreaOverlapPotentialStillAmbiguous:true,
  globalCoarseQImportedIntoLocalClimate:false,
  incisionImplemented:false, // globally: intentionally false
  regionalIncisionPilotImplemented:true,
@@ -249,7 +252,7 @@ export const EROSION_GENERATOR_PROFILE=Object.freeze({
  sedimentTransportLedgerImplemented:true,
  sedimentDepositionImplemented:false,
  outputMatchesTerrainGenerator:true,
- pending:'P1.5.3 maps global H.5.1 great-circle fluxes onto 256km boundary and candidate 2km land gates. Coarse catchment-runoff cells overlap local 2km climate. Fluxes are AUDIT ONLY until ownership/double-counting and coherent global DEM routing are resolved.'
+ pending:'P1.5.4 distinguishes H.5.1 first-entry far-exterior source Q from coarse/fine rainfall overlap and adds globally distributed physical pre-erosion geology. Q remains AUDIT ONLY until 2km perimeter receiver gates and coarse-cell source footprints are fully validated.'
 });
 
 /** Adapter to ACTUAL H.5.2.1 nested 128 km → 32 km / 250 m receiver graph.
