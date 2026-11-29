@@ -422,6 +422,44 @@ const TEST_PORT=Number(process.env.EARTHLAB_TEST_PORT||8765);
   console.log('H52 nested catchment:',JSON.stringify({
     status:h52.state,summary:h52.summary,monthJune:h52.month
   }));
+  // H.5.2.1: genuine regional volumetric seam transfers in a Web Worker.
+  await page.locator('#h521').click();
+  await page.waitForFunction(()=>window.AFTERFALL_EARTH_LAB
+    .getInterregionalHydrologyStatus().state==='ready',undefined,{timeout:60000});
+  const regionalH521=await page.evaluate(()=>({
+    status:window.AFTERFALL_EARTH_LAB.getInterregionalHydrologyStatus(),
+    summary:window.AFTERFALL_EARTH_LAB.getInterregionalHydrologySummary(),
+    month:window.AFTERFALL_EARTH_LAB.getInterregionalHydrologyMonth(6),
+    seams:window.AFTERFALL_EARTH_LAB.getInterregionalSeams(6)
+  }));
+  assert.equal(regionalH521.summary.revision,'A.3.9.1.3.4.3.H.5.2.1');
+  assert.equal(regionalH521.summary.parentSpanKm,128);
+  assert.equal(regionalH521.summary.regionalSideKm,64);
+  assert.equal(regionalH521.summary.regionCount,4);
+  assert.equal(regionalH521.summary.internalSeamTerminals,0);
+  assert.ok(regionalH521.summary.monthlyMaxRegionRelativeError<1e-10);
+  assert.equal(regionalH521.summary.enclosingParentBoundaryStillOpen,true);
+  assert.equal(regionalH521.summary.noPhysicalRiverMeshes,true);
+  assert.match(await page.locator('#h521Info').textContent(),/Utenfor 128 km/);
+  await page.locator('#h521wet').click();
+  await page.waitForFunction(()=>{
+    const s=window.AFTERFALL_EARTH_LAB.getInterregionalHydrologyStatus();
+    const m=window.AFTERFALL_EARTH_LAB.getInterregionalHydrologyMonth(6);
+    return s.state==='ready'&&s.referenceMode===true&&m?.localRunoffM3>0;
+  },undefined,{timeout:60000});
+  const wetH521=await page.evaluate(()=>({
+    status:window.AFTERFALL_EARTH_LAB.getInterregionalHydrologyStatus(),
+    month:window.AFTERFALL_EARTH_LAB.getInterregionalHydrologyMonth(6)
+  }));
+  assert.ok(wetH521.month.positiveSeamLinks>0);
+  assert.ok(wetH521.month.internalIncomingTransfersM3>0);
+  assert.ok(wetH521.month.maxClusterBudgetError<1e-10);
+  assert.match(await page.locator('#h521Info').textContent(),/REFERANSEFELT/);
+  await page.screenshot({path:'diagnostic-output/earth-h521-regions.png'});
+  console.log('H521 cross-region water accounting:',JSON.stringify({
+    local:regionalH521.month,wetReference:wetH521.month,
+    summary:regionalH521.summary
+  }));
   console.log('Calibrated global catchments:',JSON.stringify(classification));
   console.log('Regional runoff (not final riverbeds):',JSON.stringify(regional));
   if(process.platform!=='win32')await page.screenshot({path:'diagnostic-output/earth-hydrology.png'});

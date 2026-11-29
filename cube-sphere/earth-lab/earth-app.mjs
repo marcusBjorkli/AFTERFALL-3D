@@ -17,6 +17,7 @@ import {CLIMATE_HYDROLOGY_REV,buildClimateHydrology} from './climate-hydrology-h
 import {PLANETARY_HYDROLOGY_REV,buildPlanetaryClimateHydrology} from './planetary-hydrology-h51.mjs';
 import {planetaryFlowLineData} from './planetary-hydro-visual-h51.mjs';
 import {MULTISCALE_HYDROLOGY_REV} from './multiscale-hydrology-h52.mjs';
+import {INTERREGIONAL_REV} from './interregional-hydrology-h521.mjs';
 
 const $=id=>document.getElementById(id);
 const boot=window.AFTERFALL_LOADING;
@@ -36,6 +37,8 @@ let hydro=null,hydroOverlay=null,hydroShown=false,regionalHydro=null;
 let planetHydrology=null,planetFlowOverlay=null,planetFlowShown=false;
 let planetFlowStats=null;
 let h52Worker=null,h52Result=null,h52Anchor=null;
+let h521Worker=null,h521Result=null,h521Anchor=null,h521ReferenceMode=false;
+let h521Status={state:'idle',stage:'Ikke startet',error:null};
 let h52Status={state:'idle',stage:'Ikke startet',error:null};
 let coupled=null,coupledOverlay=null,coupledShown=false,guideStats=null,guideBuildMs=0;
 let watershedConnectivity=null,climateHydrology=null,fluxMapMode='runoff';
@@ -130,7 +133,7 @@ function setClimateMonth(month){
   updateSeasonalLighting();
   updateClimateReadout();
   if(planetFlowShown)refreshPlanetFlowOverlay();
-  updateH52Display();
+  updateH52Display();updateH521Display();
   if(inspector.active&&inspector.mapView&&
     ['biome','flux'].includes(inspector.mapTheme))renderInspectionMap();
 }
@@ -495,6 +498,71 @@ function requestH52(){
     updateH52Display();
   }
   return {...h52Status};
+}
+
+function updateH521Display(){
+  const target=$('h521Info');
+  if(!target)return;
+  const month=Number($('climateMonth').value);
+  const m=h521Result?.months?.[month-1];
+  target.hidden=h521Status.state==='idle';
+  if(h521Status.state==='error')
+    target.textContent='H.5.2.1 · beregningsfeil: '+h521Status.error;
+  else if(!m)
+    target.textContent='H.5.2.1 · '+h521Status.stage+
+      '\nAnalyserer fire tilstøtende 64 km nedbørfelt i egen tråd.';
+  else target.textContent='H.5.2.1 · Fire sammenhengende 64 km-regioner'+
+    (h521ReferenceMode?' · VÅTT REFERANSEFELT (ikke spillerposisjon)':' · ved spillerposisjon')+
+    '\nSamlet 128 × 128 km · '+h521Result.summary.crossRegionLinks+
+    ' hydrologiske overføringer på regiongrenser'+
+    '\nMåned '+month+': '+m.positiveSeamLinks+' vannførende grensekryssinger'+
+    ' · '+(m.internalIncomingTransfersM3/1e6).toFixed(2)+' mill. m³ overført'+
+    '\nLokal avrenning: '+(m.localRunoffM3/1e6).toFixed(2)+' mill. m³'+
+    ' · samlet utløp: '+(m.outerPerimeterOutflowM3/1e6).toFixed(2)+' mill. m³'+
+    '\nMaks avvik: '+m.maxClusterBudgetError.toExponential(2)+
+    ' · Utenfor 128 km: tilsig ukjent. Ingen fysiske vannflater.';
+}
+function requestH521(options={}){
+  const chosen=Array.isArray(options?.anchorDirection)?options.anchorDirection:null;
+  const anchor=chosen??directionFromTangent(frame,player.x,player.z);
+  h521ReferenceMode=Boolean(chosen);
+  if(h521Status.state==='running')return {...h521Status};
+  if(h521Status.state==='ready'&&Array.isArray(h521Anchor)&&
+    anchor.reduce((s,v,i)=>s+v*h521Anchor[i],0)>1-1e-12)
+    return {...h521Status};
+  h521Anchor=anchor;
+  h521Result=null;
+  h521Status={state:'running',stage:'Starter regional nettverksanalyse',error:null};
+  updateH521Display();
+  try{
+    h521Worker?.terminate();
+    h521Worker=new Worker(new URL('./hydrology-h52.worker.mjs',import.meta.url),
+      {type:'module'});
+    h521Worker.addEventListener('message',({data})=>{
+      if(data?.type==='regionalStage')
+        h521Status={state:'running',stage:data.stage,error:null};
+      else if(data?.type==='regionalResult'){
+        h521Result={summary:data.summary,months:data.months,
+          seams:data.seams,durationMs:data.durationMs};
+        h521Status={state:'ready',stage:'Beregning og volumkontroll fullført',error:null};
+      }else if(data?.type==='regionalError'){
+        h521Status={state:'error',stage:'Beregning feilet',error:data.message};
+        $('error').textContent=data.message;
+      }
+      updateH521Display();
+    });
+    h521Worker.addEventListener('error',error=>{
+      h521Status={state:'error',stage:'Worker feilet',
+        error:error.message??String(error)};
+      $('error').textContent=h521Status.error;
+      updateH521Display();
+    });
+    h521Worker.postMessage({type:'regional',anchorDirection:h521Anchor});
+  }catch(error){
+    h521Status={state:'error',stage:'Kunne ikke starte',error:String(error)};
+    updateH521Display();
+  }
+  return {...h521Status};
 }
 
 function ensurePlanetHydrology(){
@@ -966,6 +1034,8 @@ function inspectionStatus(){
     planetaryFlowStats:planetFlowStats,
     multiscaleHydrologyRevision:MULTISCALE_HYDROLOGY_REV,
     multiscaleHydrologyStatus:h52Status,
+    interregionalHydrologyStatus:h521Status,
+    interregionalHydrologySummary:h521Result?.summary??null,
     multiscaleHydrologySummary:h52Result?.summary??null,
     mapSummary:hydroMapData?.summary??null,
     watershedSuperclusterRevision:WATERSHED_SUPERCLUSTER_REV,
@@ -1096,6 +1166,9 @@ function initInput(){
   $('wire').onclick=()=>{wire=!wire;terrainMat.wireframe=wire};
   $('planetFlow').onclick=togglePlanetFlow;
   $('h52').onclick=requestH52;
+  $('h521').onclick=requestH521;
+  $('h521wet').onclick=()=>requestH521({anchorDirection:
+    [0.26279416561381835,0.8409413299642188,-0.47302949810487305]});
   $('inspect').onclick=()=>setInspection(!inspector.active);
   $('inspectMap').onclick=()=>setInspectionMapTheme('hydrology');
   $('inspectClimate').onclick=()=>setInspectionMapTheme('biome');
@@ -1297,6 +1370,13 @@ try{
     getClimateHydrologySummary:()=>ensureClimateHydrology().summary,
     getPlanetaryHydrologySummary:()=>ensurePlanetHydrology().summary,
     requestMultiscaleHydrology:requestH52,
+    requestInterregionalHydrology:requestH521,
+    getInterregionalHydrologyStatus:()=>({...h521Status,referenceMode:h521ReferenceMode}),
+    getInterregionalHydrologySummary:()=>h521Result?.summary??null,
+    getInterregionalHydrologyMonth:(month=Number($('climateMonth').value))=>
+      h521Result?.months?.[month-1]??null,
+    getInterregionalSeams:(month=Number($('climateMonth').value))=>
+      h521Result?.seams?.[month-1]??null,
     getMultiscaleHydrologyStatus:()=>({...h52Status}),
     getMultiscaleHydrologySummary:()=>h52Result?.summary??null,
     getMultiscaleHydrologyMonth:(month=Number($('climateMonth').value))=>
