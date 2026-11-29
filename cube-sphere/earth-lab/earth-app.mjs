@@ -7,6 +7,7 @@ import {
 import {drainageSummary} from './hydrology-model.mjs';
 import {buildCalibratedEarthHydrology,calibratedSummary} from './hydrology-calibration.mjs';
 import {buildRegionalHydrology,summarizeRegionalHydrology} from './regional-hydrology.mjs';
+import {buildCoupledRegionalHydrology,summarizeCoupling} from './coupled-hydrology.mjs';
 
 const $=id=>document.getElementById(id);
 const boot=window.AFTERFALL_LOADING;
@@ -20,6 +21,7 @@ const active=new Map();let queue=[],wanted=new Set(),fps=0,lastFrame=performance
 let built=0,disposed=0,maxBuildMs=0,pendingCollision=0,bootReady=false,diagnostic=null;
 const moveDebug={keydown:0,updates:0,blockedSlope:0,blockedUnloaded:0,lastIncline:null,lastInput:null};
 let hydro=null,hydroOverlay=null,hydroShown=false,regionalHydro=null;
+let coupled=null,coupledOverlay=null,coupledShown=false;
 const terrainMat=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:1,metalness:0});
 const fogColor=new THREE.Color(background);
 
@@ -124,6 +126,7 @@ function rebase(){
   // Re-anchor CPU Float64 ECEF -> local frame before GPU coordinates grow.
   const newDirection=directionFromTangent(frame,player.x,player.z);
   frame=createTangentFrame(newDirection);player.x=0;player.z=0;
+  clearCoupledOverlay();
   clearTiles();planTiles();
 }
 function updatePlayer(dt){
@@ -185,7 +188,7 @@ function ensureHydrologyOverlay(){
   const started=performance.now();
   // Every terrestrial point still drains to a receiver. A displayed river
   // needs upstream land area, not merely a drainage link.
-  hydro=buildCalibratedEarthHydrology(32,{
+  hydro=hydro??buildCalibratedEarthHydrology(32,{
     minUpstreamLandCells:8,minCatchmentKm2:28000,
     tributaryCells:20,mainstemCells:60
   });
@@ -229,6 +232,66 @@ function ensureHydrologyOverlay(){
     model:'Continental drainage guides; not local river meshes or verified lake shores',
     buildMs:Math.round(performance.now()-started)
   },null,2);
+}
+// Diagnostic stream centerlines only. No fluid mesh, water collisions,
+// bank geometry, cut channels, or authoritative lake elevations.
+function clearCoupledOverlay(){
+  if(coupledOverlay){
+    for(const line of coupledOverlay.children){
+      line.geometry.dispose();
+      line.material.dispose();
+    }
+    scene.remove(coupledOverlay);
+  }
+  coupledOverlay=null;coupled=null;coupledShown=false;
+  $('coupled').textContent='Koblede regioner';
+}
+function ensureCoupledModel(){
+  if(!hydro)hydro=buildCalibratedEarthHydrology(32,{
+    minUpstreamLandCells:8,minCatchmentKm2:28000,
+    tributaryCells:20,mainstemCells:60
+  });
+  if(!coupled){
+    coupled=buildCoupledRegionalHydrology(hydro,{
+      anchorDirection:directionFromTangent(frame,player.x,player.z),
+      regionSizeMeters:8000,cellMeters:500,
+      minStreamLandCells:10,minStreamCatchmentKm2:2.5,
+      tributaryCells:28,mainstemCells:95
+    });
+  }
+  return coupled;
+}
+function ensureCoupledOverlay(){
+  if(coupledOverlay)return;
+  const model=ensureCoupledModel(),group=new THREE.Group();
+  const palette={minor:0xffbb70,tributary:0xff7c9c,mainstem:0xe37dff};
+  for(const kind of ['minor','tributary','mainstem']){
+    const positions=[];
+    for(const edge of model.riverEdges){
+      if(edge.riverClass!==kind)continue;
+      const a=edge.fromLocal,b=edge.toLocal,segments=Math.max(1,Math.ceil(edge.distanceMeters/100));
+      const endpoint=(t)=>{
+        const x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t;
+        const d=directionFromTangent(model.frame,x,z);
+        return worldToTangent(frame,d,terrainHeight(d)+1);
+      };
+      let prev=endpoint(0);
+      for(let i=1;i<=segments;i++){
+        const next=endpoint(i/segments);
+        positions.push(...prev,...next);
+        prev=next;
+      }
+    }
+    if(!positions.length)continue;
+    const geometry=new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+    group.add(new THREE.LineSegments(geometry,new THREE.LineBasicMaterial({
+      color:palette[kind],transparent:true,opacity:.88,depthTest:false
+    })));
+  }
+  group.name='Hydrologi – diagnostiske linjer, IKKE vannflater';
+  scene.add(group);
+  coupledOverlay=group;
 }
 function setGlobe(flag){
   globe=flag;
@@ -277,6 +340,18 @@ function initInput(){
   for(const event of ['pointerup','pointercancel','lostpointercapture'])$('run').addEventListener(event,()=>runTouch=false);
   $('toggleGlobe').onclick=()=>setGlobe(!globe);
   $('wire').onclick=()=>{wire=!wire;terrainMat.wireframe=wire};
+  $('coupled').onclick=()=>{
+    if(globe)setGlobe(false);
+    coupledShown=!coupledShown;
+    if(coupledShown){ensureCoupledOverlay();coupledOverlay.visible=true}
+    else if(coupledOverlay)coupledOverlay.visible=false;
+    $('coupled').textContent=coupledShown?'Skjul regionalt nett':'Koblede regioner';
+    const summary=summarizeCoupling(ensureCoupledModel());
+    $('report').textContent=JSON.stringify({
+      coupledHydrology:summary,
+      warning:'Fargede linjer er geografisk diagnostikk, IKKE fysiske elver.'
+    },null,2);
+  };
   $('hydro').onclick=()=>{
     hydroShown=!hydroShown;
     if(hydroShown){if(!globe)setGlobe(true);ensureHydrologyOverlay()}
@@ -291,7 +366,7 @@ function initInput(){
       minStreamCells:12,minStreamCatchmentKm2:2,
       tributaryCells:40,mainstemCells:120
     });
-    diagnostic={...profile(),survey:s,continentalRelief:continentalReliefSurvey(2048),hydrology:hydro?drainageSummary(hydro.drainage):null,hydrologyCalibration:hydro?calibratedSummary(hydro.drainage):null,regionalHydrology:summarizeRegionalHydrology(regionalHydro),tiles:{active:active.size,pending:queue.length},
+    diagnostic={...profile(),survey:s,continentalRelief:continentalReliefSurvey(2048),hydrology:hydro?drainageSummary(hydro.drainage):null,hydrologyCalibration:hydro?calibratedSummary(hydro.drainage):null,regionalHydrology:summarizeRegionalHydrology(regionalHydro),coupledHydrology:summarizeCoupling(ensureCoupledModel()),tiles:{active:active.size,pending:queue.length},
       player:{x:player.x,z:player.z,collisionFromMesh:!!near,collisionTileMeters:near?.size??null},
       note:'Browser/WebGL appearance, streaming and collision require manual verification'};
     $('report').textContent=JSON.stringify(diagnostic,null,2);
@@ -361,6 +436,7 @@ try{
       ...drainageSummary(hydro.drainage),calibration:calibratedSummary(hydro.drainage)
     }:null,
     getRegionalHydrologySummary:()=>regionalHydro?summarizeRegionalHydrology(regionalHydro):null,
+    getCoupledHydrologySummary:()=>coupled?summarizeCoupling(coupled):null,
     getHydrologyBasins:()=>hydro?hydro.drainage.lakeBasins.map(b=>({
       id:b.id,classification:b.classification,areaKm2:b.areaKm2,
       waterLevelMeters:b.waterLevelMeters,maxDepthMeters:b.maxDepthMeters,
