@@ -44,6 +44,7 @@ const REQUIRED=[
   'cube-sphere/earth-lab/hydrology-analysis-map.mjs',
   'cube-sphere/earth-lab/watershed-supercluster.mjs',
   'cube-sphere/earth-lab/planet-climate-biomes.mjs',
+  'cube-sphere/earth-lab/polar-seasonal-lighting.mjs',
   'cube-sphere/planet-scale.mjs'
 ];
 function send(res,code,body,type='text/plain; charset=utf-8',method='GET'){

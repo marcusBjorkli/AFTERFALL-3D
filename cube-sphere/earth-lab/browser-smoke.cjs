@@ -45,6 +45,12 @@ const assert=require('node:assert/strict');
   assert.equal(climateInitial.month,6);
   assert.equal(climateInitial.mode,'biome');
   assert.equal(climateInitial.axialTiltDeg,23.44);
+  assert.equal(climateInitial.solarHour,12);
+  assert.equal(climateInitial.renderedDayNight,true);
+  const originalLight=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getSolarLighting());
+  assert.equal(originalLight.revision,'A.3.9.1.3.4.3.B.1.1');
+  assert.ok(originalLight.solarDeclinationDeg>20);
+  assert.ok(originalLight.globeAmbientIntensity<.2);
   assert.equal(climateInitial.physicalSnow,false);
   assert.equal(climateInitial.physicalSeaIce,false);
   const solstice=await page.evaluate(()=>({
@@ -183,9 +189,26 @@ const assert=require('node:assert/strict');
   await page.locator('#polarNorth').click();
   assert.ok((await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getClimateState())).globeLatitudeDeg>89);
   if(process.platform!=='win32')await page.screenshot({path:'diagnostic-output/earth-north-pole-climate.png'});
+  // Capture actual December polar night after northern summer.
+  await page.locator('#climateMonth').evaluate(input=>{
+    input.value='12';input.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  if(process.platform!=='win32')await page.screenshot({path:'diagnostic-output/earth-north-polar-night-b111.png'});
+  await page.locator('#climateMonth').evaluate(input=>{
+    input.value='6';input.dispatchEvent(new Event('input',{bubbles:true}));
+  });
   await page.locator('#polarSouth').click();
+  const juneLight=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getSolarLighting());
+  assert.ok(juneLight.solarDeclinationDeg>20);
   assert.ok((await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getClimateState())).globeLatitudeDeg< -89);
   if(process.platform!=='win32')await page.screenshot({path:'diagnostic-output/earth-south-pole-climate.png'});
+  await page.locator('#climateMonth').evaluate(input=>{
+    input.value='12';input.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  if(process.platform!=='win32')await page.screenshot({path:'diagnostic-output/earth-south-polar-day-b111.png'});
+  await page.locator('#climateMonth').evaluate(input=>{
+    input.value='6';input.dispatchEvent(new Event('input',{bubbles:true}));
+  });
   await page.locator('#polarEquator').click();
   assert.equal((await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getClimateState())).globeLatitudeDeg,0);
   await page.locator('#planetViewMode').selectOption('temperature');
@@ -194,6 +217,20 @@ const assert=require('node:assert/strict');
     input.value='12';input.dispatchEvent(new Event('input',{bubbles:true}));
   });
   assert.equal((await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getClimateState())).month,12);
+  const decemberLight=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getSolarLighting());
+  assert.ok(decemberLight.solarDeclinationDeg< -20);
+  await page.locator('#climateHour').evaluate(input=>{
+    input.value='0';input.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  const midnight=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getSolarLighting());
+  assert.equal(midnight.solarHour,0);
+  await page.locator('#climateHour').evaluate(input=>{
+    input.value='12';input.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  await page.locator('#seasonalLight').uncheck();
+  assert.equal((await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getSolarLighting())).renderedDayNight,false);
+  await page.locator('#seasonalLight').check();
+  assert.equal((await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getSolarLighting())).renderedDayNight,true);
   assert.match(await page.locator('#climateReadout').textContent(),/°C/);
   await page.locator('#planetViewMode').selectOption('precipitation');
   assert.equal((await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getClimateState())).mode,'precipitation');
