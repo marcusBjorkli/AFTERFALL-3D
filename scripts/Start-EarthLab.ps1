@@ -21,11 +21,11 @@ $RequiredFiles=@(
 foreach ($Relative in $RequiredFiles) {
     $Full=Join-Path $Root $Relative
     if (-not (Test-Path -LiteralPath $Full -PathType Leaf)) {
-        throw "MISSING FILE: $Full. From this project folder, run: git pull --ff-only origin feature/hydrology-topography-a3913433i2"
+        throw "MISSING FILE: $Full. From this project folder, run: git pull --ff-only origin feature/hydrology-natural-drainage-a3913433i3"
     }
 }
 if (-not (Test-Path $ServerJs)) {
-    throw "Updated local server missing: $ServerJs. Run git pull --ff-only origin feature/hydrology-topography-a3913433i2"
+    throw "Updated local server missing: $ServerJs. Run git pull --ff-only origin feature/hydrology-natural-drainage-a3913433i3"
 }
 $Node=Get-Command node -ErrorAction SilentlyContinue
 if (-not $Node) { throw 'Node.js is missing. Install the current Node.js LTS and reopen PowerShell.' }

@@ -199,7 +199,8 @@ function updateInspectionCamera(dt){
       '\nElvesegmenter: '+(guideStats?.drapedSegments??0)+
       ' · Piler: '+(guideStats?.arrows??0)+
       '\nOvergangsløp: '+(coupled?.summary.crossRegionReaches??0)+
-      ' · Generering: '+guideBuildMs.toFixed(0)+' ms';
+      ' · Generering: '+guideBuildMs.toFixed(0)+' ms'+
+      ((coupled?.riverEdges.length??0)===0?'\nÅpne grenser: ingen klassifiserte elver her – kun avrenning.':'');
   }
 }
 function updateCamera(){
@@ -295,10 +296,11 @@ function ensureCoupledModel(){
   if(!coupled){
     coupled=buildCoupledRegionalHydrology(hydro,{
       anchorDirection:directionFromTangent(frame,player.x,player.z),
-      // I2: 250 m samples and physical catchment thresholds reduce the
-      // 500 m comb artefact. Routing remains provisional and grid-bound.
+      // I3: terrain-steepest routing with every exterior edge OPEN.
+      // Prevents the I2 three-port artificial border/corner channels.
+      // An open-domain lowland may contain no qualifying river, honestly.
       regionSizeMeters:8000,cellMeters:250,
-      outletPolicy:'topography-first',
+      outletPolicy:'open-boundary',routingMode:'steepest-filled',
       minStreamLandCells:64,minStreamCatchmentKm2:4,
       tributaryCells:256,mainstemCells:640
     });
@@ -355,6 +357,7 @@ function setInspectionMapView(enabled){
   $('mapLayerControls').hidden=!inspector.mapView;
   $('mapStats').hidden=!inspector.mapView;
   $('mapProbe').hidden=!inspector.mapView;
+  $('mapCaveat').hidden=!inspector.mapView;
   if(inspector.mapView){
     if(!hydroMapData)hydroMapData=buildHydrologyAnalysisMap(ensureCoupledModel());
     renderInspectionMap();
@@ -378,7 +381,9 @@ function renderInspectionMap(){
     'Terrengkote: '+s.minElevationMeters.toFixed(1)+'–'+s.maxElevationMeters.toFixed(1)+' m'+
     ' · relieff: '+s.reliefMeters.toFixed(1)+' m'+
     '\nRutenett: '+s.cellMeters+' m · '+s.mappedReaches+
-    ' løp · '+s.basins+' utløpsfelt'+
+    ' løp · '+s.basins+' åpne utløpsfelt'+
+    '\nMaks tilrenning i indre område: '+s.maxInteriorContributingAreaKm2.toFixed(2)+' km²'+
+    (s.mappedReaches===0?'\nIngen klassifiserte elver ved 4 km² terskel – IKKE legg til kunstige randløp.':'')+
     '\nHøydefarger er normalisert innen lokal høydeforskjell – ikke fysisk overhøyde.';
 }
 function setInspection(flag){
