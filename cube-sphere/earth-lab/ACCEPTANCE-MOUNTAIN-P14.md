@@ -60,3 +60,12 @@ Dette er et globalt terrenggrunnlag, ikke en påstand om at det ferdige økosyst
 - Kritisk skille: Vi har etablert flere **globale tektoniske provinser** og fysiske skråninger. Reell vann-/breformet dalerosjon, langsiktig geologisk sedimenttransport, dynamiske skyer, isbreer og vegetasjon krever egne senere trinn.
 
 - Full Node-regresjon etter endelig P1.4-kildeendring: **156 av 156 tester bestått**, 27 testfiler, null feil. Egen WebGL P1.4-smoke bestått, null JavaScript-konsollfeil. ADM .NET-bygg og prosjektkatalog-smoke bestått (0 katalogfeil, 14 tidligere kjente avhengighetsadvarsler).
+
+## Integrasjon verifisert direkte i publisert ADM
+
+- Windows/WPF-versjonen av ADM ble publisert på nytt og startet som responsiv prosess (PID 30332).
+- Windows UI Automation valgte **Spillstasjon → Reise** og identifiserte den faktiske **«P1.4 · Neste fjellprovins»**-knappen.
+- Den faktiske **FOV-slideren** hadde 55° som standard. Den ble testet ved **60°**, og WPF viste **«Vertikal synsvinkel: 60° · normalperspektiv»**. Til slutt ble den tilbakestilt til **55°**.
+- Trykk på den nye provinsknappen gjennom WPF/WebView2 førte til **«Fjellutsikt lastet – C0-P2»** med bekreftet fysisk fjellrygg **3 694 moh.**, høydeforskjell **784 m** og avstand **5,0 km**.
+- ADM beholdt P1.3.1 LOD-kanttilpasning (1 204 celler og 1 280 ekstra punkter) og åpnet testgrenen `feature/mountain-p14-global-provinces-camera`.
+- Automatisk validering gir ikke en fullstendig akseptanse av sluttbildet: visuelt sees bratte klipper, men også **repeterende kantfacetter** nederst på enkelte steile vegger. Dette skal prioriteres i en påfølgende render-/materialversjon, ikke skjules med falske terrengmesher.
