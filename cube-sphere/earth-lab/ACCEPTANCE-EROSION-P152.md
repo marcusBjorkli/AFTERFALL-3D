@@ -134,3 +134,25 @@ nedstrøms vannhøyde, erosjonsbalanse og fysisk mesh/kollisjon.
 - .NET ADM Release-kompilering: **0 feil, 0 kompilatoradvarsler**;
   prosjektkatalog-smoke **14 systemer, 0 feil, 22 erklærte
   avhengighetsadvarsler, 0 uregistrerte JS-skript**.
+
+## Bekreftet i publisert Windows-ADM (WPF/WebView2)
+
+- `AFTERFALL.Manager.exe` publisert og startet på nytt fra den egne
+  P1.5.2 ADM-grenen, responsiv WPF-prosess.
+- UI Automation fant **Spillstasjon → Reise →
+  «P1.5.2 · Vått referansefelt»**, trykket selve knappen, og
+  kontrollerte den ferdige innebygde WebView2-beregningen.
+- WPF rapporterte **85 fysiske innløpsporter** fra 256 til 128km,
+  maksimum relativt overføringsavvik **4,23 × 10⁻¹⁶**.
+- Samme WPF viste **96 globale H.5.1 audit-regioner, 505 regionale lenker,
+  131 koblinger over kube-flatesømmer**.
+- Lokal 32km / 250m erosjonspilot i dette våte testfeltet modellerte
+  **3 180 receiverstyrte kandidatkanaler**, med maksimum foreslått
+  nedskjæring **13,6 m**.
+- UI viste eksplisitt advarselen **«ytre 256km tilsig er ikke koblet
+  til 313km globalgrafen. Ingen permanent graving.»**
+- **P1.5.2 WPF/WEBVIEW2 WET REFERENCE PASS**.
+
+Ingen kode er flettet inn i `main`. Denne P1.5.2-branch er isolert
+inntil den geodetiske ytre-regionskoblingen og mobil-/ytelsestesting
+er behandlet.
