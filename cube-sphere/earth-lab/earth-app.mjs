@@ -2,7 +2,7 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.m
 import {
   EARTH_LAB_REV,EARTH_SEED,R,CHUNK_METERS,EDIT_TARGET_METERS,chooseSpawn,
   createTangentFrame,directionFromTangent,worldToTangent,terrainSample,terrainHeight,
-  selectTiles,tileMesh,meshGroundY,profile,survey,continentalReliefSurvey,faceDirection,localMoveDelta
+  selectTiles,tileMesh,meshGroundY,profile,survey,continentalReliefSurvey,faceDirection,directionAt,localMoveDelta
 } from './earth-model.mjs';
 import {drainageSummary} from './hydrology-model.mjs';
 import {buildCalibratedEarthHydrology,calibratedSummary} from './hydrology-calibration.mjs';
@@ -11,6 +11,7 @@ import {buildCoupledRegionalHydrology,summarizeCoupling,COUPLING_REV} from './co
 import {INSPECTION_REV,buildHydrologyInspectionGeometry,panInspection,zoomInspection} from './hydrology-inspector.mjs';
 import {HYDRO_MAP_REV,DEFAULT_MAP_LAYERS,buildHydrologyAnalysisMap,getHydrologyMapNode,mapLayout,renderHydrologyAnalysisMap} from './hydrology-analysis-map.mjs';
 import {WATERSHED_SUPERCLUSTER_REV,buildWatershedSupercluster} from './watershed-supercluster.mjs';
+import {CLIMATE_REVISION,BIOME_REVISION,AXIAL_TILT_DEGREES,climateSample,biomeRGB,BIOME_NAMES_NO} from './planet-climate-biomes.mjs';
 
 const $=id=>document.getElementById(id);
 const boot=window.AFTERFALL_LOADING;
@@ -18,7 +19,8 @@ if(!boot)throw new Error('Boot controller is unavailable');
 boot.advance('modules',22,'Grafikkmoduler lastet');
 const background=0xa9c1ce;
 let renderer,camera,inspectionCamera,scene,globeScene,globeCamera,globeMesh;
-let frame,spawn,player,globe=false,globeZoom=9,globeRot=0;
+let frame,spawn,player,globe=false,globeZoom=9,globeRot=0,globeLat=.24;
+let climateDay=167,planetColorMode='biome',recolorQueue=[];
 let keys=new Set(),lookDrag=null,stickDrag=null,axes={x:0,z:0},runTouch=false,wire=false;
 const active=new Map();let queue=[],wanted=new Set(),fps=0,lastFrame=performance.now(),lastReplan=0,lastHUD=0;
 let built=0,disposed=0,maxBuildMs=0,pendingCollision=0,bootReady=false,diagnostic=null;
@@ -30,13 +32,19 @@ let hydroMapData=null,hydroMapSelected=null,lastMapRender=0,hydroMapLayout=null;
 let lastMapSignature='';
 const hydroMapLayers={...DEFAULT_MAP_LAYERS};
 const inspector={active:false,x:0,z:0,yaw:0,tilt:1.17,altitude:1400,
-  wasCoupledShown:false,drag:null,renderedFrames:0,mapView:false};
+  wasCoupledShown:false,drag:null,renderedFrames:0,mapView:false,mapTheme:'hydrology'};
 let defaultFog=null,lastInspectionStatus=0;
 const terrainMat=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:1,metalness:0});
 const fogColor=new THREE.Color(background);
 
-function paint(height){
+function paint(height,direction=null,{orographic=false}={}){
   const c=new THREE.Color();
+  if(planetColorMode!=='elevation'&&direction){
+    const climate=climateSample(direction,{dayOfYear:climateDay,
+      terrain:{heightMeters:height,land:height>=0},orographic});
+    const [r,g,b]=biomeRGB(climate,{mode:planetColorMode});
+    return c.setRGB(r,g,b);
+  }
   if(height<0)return c.setRGB(.09,.25,.36);
   if(height<20)return c.setRGB(.66,.59,.39);
   if(height<350)return c.setRGB(.18,.36,.20).lerp(new THREE.Color(.33,.40,.22),Math.min(1,height/550));
@@ -45,12 +53,71 @@ function paint(height){
   return c.setRGB(.65,.66,.65).lerp(new THREE.Color(.93,.94,.94),Math.min(1,(height-3100)/2000));
 }
 function heightFromLocal(x,y,z){return Math.hypot(x,R+y,z)-R}
+function refreshGlobePalette(){
+  if(!globeMesh)return;
+  const positions=globeMesh.geometry.getAttribute('position');
+  const colors=globeMesh.geometry.getAttribute('color');
+  for(let i=0;i<positions.count;i++){
+    const d=new THREE.Vector3().fromBufferAttribute(positions,i).normalize();
+    const direction=[d.x,d.y,d.z];
+    const c=paint(terrainHeight(direction),direction,{orographic:true});
+    colors.setXYZ(i,c.r,c.g,c.b);
+  }
+  colors.needsUpdate=true;
+}
+function setClimateMonth(month){
+  const m=Math.max(1,Math.min(12,Math.round(Number(month))));
+  climateDay=Math.round((m-.5)*365/12);
+  $('climateMonth').value=String(m);
+  $('climateMonthText').textContent=
+    ['jan','feb','mar','apr','mai','jun','jul','aug','sep','okt','nov','des'][m-1]+
+    ' · dag '+climateDay;
+  recolorQueue=[...active.values()];
+  refreshGlobePalette();
+  updateClimateReadout();
+  if(inspector.active&&inspector.mapView&&inspector.mapTheme==='biome')
+    renderInspectionMap();
+}
+function setPlanetColorMode(mode){
+  if(!['biome','temperature','precipitation','elevation'].includes(mode))
+    throw RangeError('Unsupported planet color mode');
+  planetColorMode=mode;
+  $('planetViewMode').value=mode;
+  recolorQueue=[...active.values()];
+  refreshGlobePalette();
+  updateClimateReadout();
+  if(inspector.active&&inspector.mapView&&inspector.mapTheme==='biome')
+    renderInspectionMap();
+}
+function refreshTerrainPalettes(){
+  for(let n=0;n<2&&recolorQueue.length;n++){
+    const item=recolorQueue.shift();
+    if(!item||!active.has(item.data.tile.id))continue;
+    const replacement=terrainGeometry(item.data);
+    item.mesh.geometry.dispose();
+    item.mesh.geometry=replacement;
+  }
+}
+function updateClimateReadout(){
+  if(!frame||!player)return;
+  const focusLat=globe?globeLat*180/Math.PI:null;
+  const direction=globe?directionAt(focusLat,0):
+    directionFromTangent(frame,player.x,player.z);
+  const c=climateSample(direction,{dayOfYear:climateDay});
+  $('climateReadout').textContent=(globe?'Globus '+c.latitudeDeg.toFixed(1)+'° · ':'')+c.biomeName+
+    ' · '+c.monthlyTemperatureC.toFixed(1)+' °C'+
+    ' · '+c.annualPrecipitationMm.toFixed(0)+' mm/år'+
+    ' · daglys '+c.solar.daylightHours.toFixed(1)+' t'+
+    ' · '+c.wind.band;
+}
+
 function terrainGeometry(m){
   const {vertices,indices,tile,segments}=m;
   const n=vertices.length/3,v=[],colors=[],idx=Array.from(indices);
   for(let i=0;i<n;i++){
     const x=vertices[3*i],y=vertices[3*i+1],z=vertices[3*i+2];
-    v.push(x,y,z);const c=paint(heightFromLocal(x,y,z));colors.push(c.r,c.g,c.b);
+    const d=directionFromTangent(frame,x,z);
+    v.push(x,y,z);const c=paint(heightFromLocal(x,y,z),d);colors.push(c.r,c.g,c.b);
   }
   // Crack suppression for different LODs (visual skirts, not collision).
   const edge=[];
@@ -66,8 +133,10 @@ function terrainGeometry(m){
     v.push(vertices[3*a],vertices[3*a+1]-depth,vertices[3*a+2]);
     v.push(vertices[3*b],vertices[3*b+1],vertices[3*b+2]);
     v.push(vertices[3*b],vertices[3*b+1]-depth,vertices[3*b+2]);
-    const ca=paint(heightFromLocal(vertices[3*a],vertices[3*a+1],vertices[3*a+2])).multiplyScalar(.67);
-    const cb=paint(heightFromLocal(vertices[3*b],vertices[3*b+1],vertices[3*b+2])).multiplyScalar(.67);
+    const ca=paint(heightFromLocal(vertices[3*a],vertices[3*a+1],vertices[3*a+2]),
+      directionFromTangent(frame,vertices[3*a],vertices[3*a+2])).multiplyScalar(.67);
+    const cb=paint(heightFromLocal(vertices[3*b],vertices[3*b+1],vertices[3*b+2]),
+      directionFromTangent(frame,vertices[3*b],vertices[3*b+2])).multiplyScalar(.67);
     colors.push(ca.r,ca.g,ca.b,ca.r,ca.g,ca.b,cb.r,cb.g,cb.b,cb.r,cb.g,cb.b);
     idx.push(k,k+2,k+1,k+1,k+2,k+3); // two side triangles
   }
@@ -219,12 +288,13 @@ function updateCamera(){
     camera.position.z+Math.cos(player.yaw)*cp);
 }
 function globeGeometry(){
-  const geom=new THREE.SphereGeometry(3,96,64);
+  // Higher angular sampling reveals the new climatic zones and both poles.
+  const geom=new THREE.SphereGeometry(3,128,96);
   const pos=geom.attributes.position,cols=new Float32Array(pos.count*3);
   for(let i=0;i<pos.count;i++){
     const d=new THREE.Vector3().fromBufferAttribute(pos,i).normalize();
     const h=terrainSample([d.x,d.y,d.z]).heightMeters;
-    const c=paint(h);cols[3*i]=c.r;cols[3*i+1]=c.g;cols[3*i+2]=c.b;
+    const c=paint(h,[d.x,d.y,d.z],{orographic:true});cols[3*i]=c.r;cols[3*i+1]=c.g;cols[3*i+2]=c.b;
   }
   geom.setAttribute('color',new THREE.BufferAttribute(cols,3));
   return geom;
@@ -290,7 +360,7 @@ function clearCoupledOverlay(){
     scene.remove(coupledOverlay);
   }
   coupledOverlay=null;coupled=null;coupledShown=false;watershedConnectivity=null;
-  hydroMapData=null;hydroMapSelected=null;
+  hydroMapData=null;hydroMapSelected=null;climateGridCache=null;
   $('coupled').textContent='Koblede regioner';
 }
 function ensureCoupledModel(){
@@ -354,14 +424,92 @@ function ensureCoupledOverlay(){
   guideStats=guide.stats;
   guideBuildMs=performance.now()-start;
 }
+let climateGridCache=null;
+function renderClimateBiomeInspection(ctx,w,h,map){
+  const layout=mapLayout(w,h,map,inspector);
+  const key=climateDay+'|'+planetColorMode+'|'+map.summary.gridNodes;
+  if(!climateGridCache||climateGridCache.key!==key){
+    const colors=[],counts=new Map();
+    let minTemp=Infinity,maxTemp=-Infinity,minRain=Infinity,maxRain=-Infinity;
+    for(const node of map.nodes){
+      const c=climateSample(node.direction,{dayOfYear:climateDay,
+        terrain:{heightMeters:node.elevation,land:node.elevation>0},
+        orographic:false});
+      const [r,g,b]=biomeRGB(c,{mode:planetColorMode});
+      colors.push('rgb('+[r,g,b].map(x=>Math.round(x*255)).join(',')+')');
+      counts.set(c.biome,(counts.get(c.biome)||0)+1);
+      minTemp=Math.min(minTemp,c.monthlyTemperatureC);
+      maxTemp=Math.max(maxTemp,c.monthlyTemperatureC);
+      minRain=Math.min(minRain,c.annualPrecipitationMm);
+      maxRain=Math.max(maxRain,c.annualPrecipitationMm);
+    }
+    climateGridCache={key,colors,counts,minTemp,maxTemp,minRain,maxRain};
+  }
+  ctx.clearRect(0,0,w,h);ctx.fillStyle='#10242c';ctx.fillRect(0,0,w,h);
+  for(let row=0;row<map.cells;row++)for(let col=0;col<map.cells;col++){
+    const id=row*map.side+col;
+    const pos=layout.project(col*map.cellMeters-map.half,
+      (row+1)*map.cellMeters-map.half);
+    ctx.fillStyle=climateGridCache.colors[id];
+    const size=map.cellMeters*layout.scale+1;
+    ctx.fillRect(pos.x,pos.y,size,size);
+  }
+  // Same 4 cluster seams; no added rivers or false geographic borders.
+  ctx.setLineDash([7,6]);ctx.lineWidth=2;ctx.strokeStyle='#d6f2ec';
+  for(const v of [-map.half,0,map.half]){
+    const a=layout.project(v,-map.half),b=layout.project(v,map.half);
+    const c=layout.project(-map.half,v),d=layout.project(map.half,v);
+    ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);
+    ctx.moveTo(c.x,c.y);ctx.lineTo(d.x,d.y);ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.font='bold 13px system-ui';ctx.fillStyle='white';
+  ctx.textAlign='center';
+  for(let k=0;k<4;k++){
+    const c=layout.project((k%2?1:-1)*map.half*.5,
+      (k<2?-1:1)*map.half*.5);
+    ctx.fillText('K'+k,c.x,c.y);
+  }
+  if(hydroMapSelected){
+    const c=layout.project(hydroMapSelected.x,hydroMapSelected.z);
+    ctx.strokeStyle='#fff';ctx.lineWidth=2;
+    ctx.beginPath();ctx.arc(c.x,c.y,9,0,Math.PI*2);ctx.stroke();
+  }
+  const details=climateGridCache,biomes=[...details.counts.entries()]
+    .sort((a,b)=>b[1]-a[1]).slice(0,3)
+    .map(([key,count])=>BIOME_NAMES_NO[key]+': '+(100*count/map.nodes.length).toFixed(0)+' %')
+    .join(' · ');
+  $('mapStats').textContent='B.1/B.2 · KLIMA OG BIOMER · 32 × 32 km'+
+    '\nMåned: '+$('climateMonthText').textContent+
+    ' · aksehelning '+AXIAL_TILT_DEGREES+'°'+
+    '\nLokal temperatur: '+details.minTemp.toFixed(1)+'–'+
+      details.maxTemp.toFixed(1)+' °C'+
+    ' · årsnedbør: '+details.minRain.toFixed(0)+'–'+
+      details.maxRain.toFixed(0)+' mm'+
+    '\nDominante klasser: '+biomes+
+    '\nDette er statistisk klimakart, IKKE fysisk vegetasjon, snø eller havis.';
+  return layout;
+}
+function setInspectionMapTheme(theme){
+  if(!['hydrology','biome'].includes(theme))throw RangeError('Invalid inspection theme');
+  inspector.mapTheme=theme;
+  $('inspectClimate').classList.toggle('active',theme==='biome');
+  $('inspectMap').classList.toggle('active',theme==='hydrology'&&inspector.mapView);
+  $('mapLayerControls').hidden=!inspector.mapView||theme==='biome';
+  $('climateLegend').hidden=!inspector.mapView||theme!=='biome';
+  if(inspector.active)setInspectionMapView(true);
+}
 function setInspectionMapView(enabled){
   inspector.mapView=Boolean(enabled);
   $('hydroMap').hidden=!inspector.mapView;
-  $('inspectMap').setAttribute('aria-pressed',String(inspector.mapView));
+  $('inspectMap').setAttribute('aria-pressed',String(inspector.mapView&&inspector.mapTheme==='hydrology'));
+  $('inspectClimate').setAttribute('aria-pressed',String(inspector.mapView&&inspector.mapTheme==='biome'));
   $('inspect3D').setAttribute('aria-pressed',String(!inspector.mapView));
-  $('inspectMap').classList.toggle('active',inspector.mapView);
+  $('inspectMap').classList.toggle('active',inspector.mapView&&inspector.mapTheme==='hydrology');
+  $('inspectClimate').classList.toggle('active',inspector.mapView&&inspector.mapTheme==='biome');
   $('inspect3D').classList.toggle('active',!inspector.mapView);
-  $('mapLayerControls').hidden=!inspector.mapView;
+  $('mapLayerControls').hidden=!inspector.mapView||inspector.mapTheme==='biome';
+  $('climateLegend').hidden=!inspector.mapView||inspector.mapTheme!=='biome';
   $('mapStats').hidden=!inspector.mapView;
   $('mapProbe').hidden=!inspector.mapView;
   $('mapCaveat').hidden=!inspector.mapView;
@@ -383,6 +531,10 @@ function renderInspectionMap(){
   const ctx=canvas.getContext('2d');
   if(!ctx)throw Error('2D hydrology map context is unavailable');
   ctx.setTransform(dpr,0,0,dpr,0,0);
+  if(inspector.mapTheme==='biome'){
+    hydroMapLayout=renderClimateBiomeInspection(ctx,w,h,hydroMapData);
+    return;
+  }
   hydroMapLayout=renderHydrologyAnalysisMap(ctx,w,h,hydroMapData,inspector,
     hydroMapLayers,hydroMapSelected);
   const s=hydroMapData.summary;
@@ -467,7 +619,9 @@ function inspectionStatus(){
     altitudeMeters:inspector.altitude,renderedFrames:inspector.renderedFrames,
     guideBuildMs,guideGeometry:guideStats,
     playerFrozenWhenInspecting:true,
-    mapView:inspector.mapView,
+    mapView:inspector.mapView,mapTheme:inspector.mapTheme,
+    climateDay,planetColorMode,climateRevision:CLIMATE_REVISION,
+    biomeRevision:BIOME_REVISION,
     mapSummary:hydroMapData?.summary??null,
     watershedSuperclusterRevision:WATERSHED_SUPERCLUSTER_REV,
     watershedConnectivity:watershedConnectivity?.summary??null,
@@ -475,6 +629,15 @@ function inspectionStatus(){
     mapRevision:HYDRO_MAP_REV,
     physicalWaterMeshes:false
   };
+}
+function setPolarView(latitudeDegrees){
+  if(!Number.isFinite(latitudeDegrees)||Math.abs(latitudeDegrees)>90)
+    throw RangeError('Invalid globe latitude');
+  globeLat=latitudeDegrees*Math.PI/180;
+  if(!globe)setGlobe(true);
+  updateClimateReadout();
+  for(const [id,deg] of [['polarNorth',90],['polarSouth',-90],['polarEquator',0]])
+    $(id).setAttribute('aria-pressed',String(Math.abs(latitudeDegrees-deg)<1));
 }
 function setGlobe(flag){
   if(flag&&inspector.active)setInspection(false);
@@ -487,6 +650,7 @@ function setGlobe(flag){
     globeScene.add(globeMesh);
   }
   if(globe&&hydroShown)ensureHydrologyOverlay();
+  updateClimateReadout();
 }
 function resetPointerLook(e){if(lookDrag&&e.pointerId===lookDrag.id)lookDrag=null}
 function lookMove(dx,dy,sensitivity=.004){
@@ -552,9 +716,16 @@ function initInput(){
   $('run').addEventListener('pointerdown',e=>{runTouch=true;e.currentTarget.setPointerCapture(e.pointerId)});
   for(const event of ['pointerup','pointercancel','lostpointercapture'])$('run').addEventListener(event,()=>runTouch=false);
   $('toggleGlobe').onclick=()=>setGlobe(!globe);
+  $('planetViewMode').onchange=e=>setPlanetColorMode(e.target.value);
+  $('climateMonth').oninput=e=>setClimateMonth(e.target.value);
+  $('polarNorth').onclick=()=>setPolarView(89.5);
+  $('polarSouth').onclick=()=>setPolarView(-89.5);
+  $('polarEquator').onclick=()=>setPolarView(0);
+  setClimateMonth(6);
   $('wire').onclick=()=>{wire=!wire;terrainMat.wireframe=wire};
   $('inspect').onclick=()=>setInspection(!inspector.active);
-  $('inspectMap').onclick=()=>setInspectionMapView(true);
+  $('inspectMap').onclick=()=>setInspectionMapTheme('hydrology');
+  $('inspectClimate').onclick=()=>setInspectionMapTheme('biome');
   $('inspect3D').onclick=()=>setInspectionMapView(false);
   for(const checkbox of document.querySelectorAll('#mapLayerControls input[data-layer]')){
     checkbox.checked=Boolean(hydroMapLayers[checkbox.dataset.layer]);
@@ -590,11 +761,15 @@ function initInput(){
         hydroMapSelected=node;
         const cell=ensureCoupledModel().nodes[node.id];
         const clusterNo=node.x<0?(node.z<0?0:2):(node.z<0?1:3);
+        const climate=climateSample(cell.direction,{dayOfYear:climateDay,
+          terrain:{heightMeters:node.elevationMeters,land:node.elevationMeters>=0}});
         $('mapProbe').textContent='Klynge K'+clusterNo+' · punkt '+node.id+
           ' · kote '+node.elevationMeters.toFixed(2)+' m'+
           ' · nedbørfelt '+(ensureCoupledModel().landAreaM2[node.id]/1e6).toFixed(2)+' km²'+
           ' · utløpsnode '+node.outletNodeId+
-          ' (modellert bidrag, ikke vannføring)';
+          ' (modellert bidrag, ikke vannføring)'+
+          '\nBiom: '+climate.biomeName+' · T '+climate.monthlyTemperatureC.toFixed(1)+
+          ' °C · P '+climate.annualPrecipitationMm.toFixed(0)+' mm/år';
         renderInspectionMap();
       }
     }
@@ -658,11 +833,14 @@ function animate(t){
     if(!inspector.mapView){
       if(performance.now()-lastReplan>220){lastReplan=performance.now();planTiles()}
       processQueue();
+      if(recolorQueue.length)refreshTerrainPalettes();
     }
     if(inspector.active)updateInspectionCamera(dt);else updateCamera();
     if(globe){
       globeMesh.rotation.y+=dt*.09;
-      globeCamera.position.set(Math.sin(globeRot)*globeZoom,2.2,Math.cos(globeRot)*globeZoom);
+      globeCamera.position.set(Math.sin(globeRot)*globeZoom*Math.cos(globeLat),
+        Math.sin(globeLat)*globeZoom,
+        Math.cos(globeRot)*globeZoom*Math.cos(globeLat));
       globeCamera.lookAt(0,0,0);renderer.render(globeScene,globeCamera);
     }else if(inspector.active&&inspector.mapView){
       // A 32km 250m diagnostic canvas is expensive. Paint on actual map
@@ -675,6 +853,7 @@ function animate(t){
       lastHUD=t;
       const q=directionFromTangent(frame,player.x,player.z),s=terrainSample(q),g=findGround(player.x,player.z);
       $('position').textContent=(globe?'Globus':inspector.active?'Inspeksjon':'Spiller')+' · kote '+s.heightMeters.toFixed(1)+' m · '+s.relief;
+      if(!globe&&!inspector.active)updateClimateReadout();
       $('metrics').textContent='Fysisk R: '+(R/1000).toLocaleString('nb-NO')+' km | seed '+EARTH_SEED+
         '\nFPS: '+fps.toFixed(0)+' | aktive tiles: '+active.size+' | i kø: '+queue.length+
         '\nLokale 64 m chunks: '+[...active.values()].filter(x=>x.data.tile.size===CHUNK_METERS).length+
@@ -727,6 +906,14 @@ try{
     getRegionalHydrologySummary:()=>regionalHydro?summarizeRegionalHydrology(regionalHydro):null,
     getCoupledHydrologySummary:()=>coupled?summarizeCoupling(coupled):null,
     getWatershedConnectivity:()=>watershedConnectivity?.summary??null,
+    getClimateAt:(latitude,longitude,day=climateDay)=>
+      climateSample(directionAt(latitude,longitude),{dayOfYear:day}),
+    getClimateState:()=>({dayOfYear:climateDay,
+      month:Number($('climateMonth').value),mode:planetColorMode,
+      globeLatitudeDeg:globeLat*180/Math.PI,
+      axialTiltDeg:AXIAL_TILT_DEGREES,
+      climateRevision:CLIMATE_REVISION,biomeRevision:BIOME_REVISION,
+      physicalSnow:false,physicalSeaIce:false}),
     getInspectionDiagnostics:inspectionStatus,
     getHydrologyBasins:()=>hydro?hydro.drainage.lakeBasins.map(b=>({
       id:b.id,classification:b.classification,areaKm2:b.areaKm2,
