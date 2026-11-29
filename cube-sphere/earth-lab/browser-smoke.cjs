@@ -47,6 +47,12 @@ const assert=require('node:assert/strict');
   await page.locator('#audit').click();
   const report=await page.locator('#report').textContent();
   assert.match(report,/collisionFromMesh/);
+  const regional=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getRegionalHydrologySummary());
+  assert.equal(regional.gridPoints,33*33);
+  assert.equal(regional.cellMeters,500);
+  assert.equal(regional.globalBoundaryConstraints,false);
+  assert.equal(regional.actualWaterMeshes,false);
+  assert.ok(regional.totalDrainedLinks>0);
   await page.locator('#toggleGlobe').click();
   await page.waitForTimeout(1000);
   assert.equal(await page.locator('#toggleGlobe').textContent(),'Tilbake til spiller');
@@ -82,6 +88,15 @@ const assert=require('node:assert/strict');
   assert.ok(hydrology.summary.reaches>0 && hydrology.rivers.length>0);
   assert.equal(hydrology.summary.lakeBasins,hydrology.lakes.length);
   assert.equal(hydrology.summary.riverChains,hydrology.rivers.length);
+  const classification=hydrology.summary.calibration;
+  assert.ok(classification,'calibration summary missing');
+  assert.ok(classification.rawRiverReaches>classification.selectedRiverReaches,
+    'undifferentiated drainage is still being displayed as full rivers');
+  assert.equal(classification.selectedRiverReaches,hydrology.summary.reaches);
+  assert.equal(classification.classes.minor+classification.classes.tributary+
+    classification.classes.mainstem,classification.selectedRiverReaches);
+  console.log('Calibrated global catchments:',JSON.stringify(classification));
+  console.log('Regional runoff (not final riverbeds):',JSON.stringify(regional));
   await page.screenshot({path:'diagnostic-output/earth-hydrology.png'});
   await page.locator('#hydro').click();
   const snapshot=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getStreaming());
