@@ -18,6 +18,7 @@ import {PLANETARY_HYDROLOGY_REV,buildPlanetaryClimateHydrology} from './planetar
 import {planetaryFlowLineData} from './planetary-hydro-visual-h51.mjs';
 import {MULTISCALE_HYDROLOGY_REV} from './multiscale-hydrology-h52.mjs';
 import {INTERREGIONAL_REV} from './interregional-hydrology-h521.mjs';
+import {pickGlobeTravelDestination,clickVsDrag} from './globe-travel.mjs';
 
 const $=id=>document.getElementById(id);
 const boot=window.AFTERFALL_LOADING;
@@ -28,6 +29,8 @@ let renderer,camera,inspectionCamera,scene,globeScene,globeCamera,globeMesh;
 let globeSunLamp,globeAmbient,groundSun,groundAmbient,solarHour=12;
 let sunlightEnabled=true,lastSolarState=null,globeDrag=null;
 let frame,spawn,player,globe=false,globeZoom=9,globeRot=0,globeLat=.24;
+let globeSelection=null,globePin=null,globeRaycaster=null,travelLoading=false;
+let travelState={state:'idle',message:'Velg et punkt på globusen',selected:null,progress:null};
 let climateDay=167,planetColorMode='biome',recolorQueue=[];
 let keys=new Set(),lookDrag=null,stickDrag=null,axes={x:0,z:0},runTouch=false,wire=false;
 const active=new Map();let queue=[],wanted=new Set(),fps=0,lastFrame=performance.now(),lastReplan=0,lastHUD=0;
@@ -270,6 +273,20 @@ function processQueue(){
     const t=queue.shift();if(!wanted.has(t.id)||active.has(t.id))continue;
     makeMesh(t);done++;
   }
+  if(travelLoading){
+    const near=selectTiles(player.x,player.z).filter(t=>t.distance<100);
+    const completed=near.filter(t=>active.has(t.id)).length;
+    travelState={...travelState,state:'loading',
+      message:'Laster nærliggende terreng',
+      progress:{loaded:completed,total:near.length}};
+    if(near.length&&completed===near.length&&findGround(player.x,player.z)){
+      travelLoading=false;
+      travelState={...travelState,state:'arrived',message:'Spilleren er på valgt posisjon',
+        progress:{loaded:completed,total:near.length}};
+      notifyTravel('Spiller ankom '+globeSelection?.latitudeDegrees?.toFixed(3)+'° / '+
+        globeSelection?.longitudeDegrees?.toFixed(3)+'°');
+    }
+  }
   if(!bootReady){
     const nearby=[...wanted].filter(id=>{
       const t=active.get(id)?.data.tile??queue.find(a=>a.id===id);
@@ -295,7 +312,7 @@ function rebase(){
   clearTiles();planTiles();
 }
 function updatePlayer(dt){
-  if(globe)return;
+  if(globe||travelLoading)return;
   moveDebug.updates++;
   let mx=0,mz=0;
   if(keys.has('a'))mx-=1;if(keys.has('d'))mx+=1;
@@ -1045,6 +1062,82 @@ function inspectionStatus(){
     physicalWaterMeshes:false
   };
 }
+function notifyTravel(message,kind='info'){
+  try{window.chrome?.webview?.postMessage(JSON.stringify({
+    kind:kind==='error'?'error':'info',message:'Globusreise: '+message
+  }));}catch{}
+}
+function setGlobeSelection(direction){
+  const selected=pickGlobeTravelDestination(direction,terrainSample);
+  globeSelection=selected;
+  travelState={state:selected.valid?'selected':'invalid',message:selected.reason,
+    selected,progress:null};
+  if(!globePin&&globeScene){
+    globePin=new THREE.Mesh(new THREE.SphereGeometry(.048,12,10),
+      new THREE.MeshBasicMaterial({color:0xffe187,depthTest:false}));
+    globeScene.add(globePin);
+  }
+  if(globePin){
+    globePin.position.set(...selected.direction.map(v=>v*3.095));
+    globePin.material.color.setHex(selected.valid?0x55ffe1:0xff7664);
+    globePin.visible=globe;
+  }
+  const info=$('globeTravelInfo');
+  if(info){
+    info.hidden=false;
+    info.textContent='Valgt: '+selected.latitudeDegrees.toFixed(3)+'° / '+
+      selected.longitudeDegrees.toFixed(3)+'° · kote '+
+      selected.elevationMeters.toFixed(1)+' m · '+selected.reason;
+  }
+  if($('globeTravelConfirm'))$('globeTravelConfirm').disabled=!selected.valid;
+  notifyTravel('Valgt punkt '+selected.latitudeDegrees.toFixed(3)+'° / '+
+    selected.longitudeDegrees.toFixed(3)+'° ('+selected.reason+')');
+  return {...selected};
+}
+function pickGlobePoint(clientX,clientY){
+  if(!globe||!globeMesh)return null;
+  const rect=renderer.domElement.getBoundingClientRect();
+  if(!rect.width||!rect.height)return null;
+  // Raycast the *actual* rendered sphere using its camera projection.
+  const x=(clientX-rect.left)/rect.width*2-1;
+  const y=1-(clientY-rect.top)/rect.height*2;
+  if(Math.abs(x)>1||Math.abs(y)>1)return null;
+  globeRaycaster??=new THREE.Raycaster();
+  globeCamera.updateMatrixWorld(true);
+  globeRaycaster.setFromCamera(new THREE.Vector2(x,y),globeCamera);
+  const hit=globeRaycaster.intersectObject(globeMesh,false)[0];
+  if(!hit)return null; // click in empty space must not teleport
+  return setGlobeSelection(hit.point.clone().normalize().toArray());
+}
+function travelToSelectedGlobePoint(){
+  if(!globeSelection?.valid)
+    return {success:false,reason:'Velg et tørt landpunkt på globusen først'};
+  const destination=pickGlobeTravelDestination(globeSelection.direction,terrainSample);
+  if(!destination.valid)return {success:false,reason:destination.reason};
+  if(inspector.active)setInspection(false);
+  // Never re-seed the planet or move the physical cube-sphere.
+  // Re-anchor the local tangent frame and stream real collision tiles.
+  frame=createTangentFrame(destination.direction);
+  player.x=0;player.z=0;
+  player.yaw=0;player.pitch=-.12;
+  player.verticalOffset=0;player.verticalSpeed=0;
+  keys.clear();axes={x:0,z:0};stickDrag=null;lookDrag=null;
+  clearCoupledOverlay();
+  clearTiles();
+  planTiles();
+  travelLoading=true;
+  travelState={state:'loading',message:'Laster terreng og kollisjon ved reisemålet',
+    selected:destination,progress:{loaded:0,total:0}};
+  setGlobe(false);
+  updateClimateReadout();
+  notifyTravel('Hurtigreise startet ved kote '+destination.elevationMeters.toFixed(1)+' m');
+  return {success:true,state:'loading',selected:destination};
+}
+function selectGlobePointByDirection(direction){
+  if(!globe)setGlobe(true);
+  return setGlobeSelection(direction);
+}
+
 function setPolarView(latitudeDegrees){
   if(!Number.isFinite(latitudeDegrees)||Math.abs(latitudeDegrees)>90)
     throw RangeError('Invalid globe latitude');
@@ -1057,6 +1150,7 @@ function setPolarView(latitudeDegrees){
 function setGlobe(flag){
   if(flag&&inspector.active)setInspection(false);
   globe=flag;
+  if(globePin)globePin.visible=flag;
   $('toggleGlobe').textContent=globe?'Tilbake til spiller':'Globus';
   $('reticle').style.display=globe?'none':'block';
   $('pad').style.opacity=globe?'0':'1';
@@ -1092,7 +1186,8 @@ function initInput(){
   document.addEventListener('mousemove',e=>{if(document.pointerLockElement===renderer.domElement&&!globe&&!inspector.active)lookMove(e.movementX,e.movementY,.002)});
   renderer.domElement.addEventListener('pointerdown',e=>{
     if(globe){
-      globeDrag={id:e.pointerId,x:e.clientX,y:e.clientY};
+      globeDrag={id:e.pointerId,x:e.clientX,y:e.clientY,
+        startX:e.clientX,startY:e.clientY,dragged:false};
       renderer.domElement.setPointerCapture?.(e.pointerId);
       e.preventDefault();return;
     }
@@ -1103,6 +1198,8 @@ function initInput(){
   });
   renderer.domElement.addEventListener('pointermove',e=>{
     if(globe&&globeDrag?.id===e.pointerId){
+      if(!clickVsDrag([globeDrag.startX,globeDrag.startY],[e.clientX,e.clientY]))
+        globeDrag.dragged=true;
       globeRot-= (e.clientX-globeDrag.x)*.006;
       globeLat=THREE.MathUtils.clamp(
         globeLat+(e.clientY-globeDrag.y)*.005,-Math.PI/2+.008,Math.PI/2-.008);
@@ -1120,7 +1217,15 @@ function initInput(){
   for(const kind of ['pointerup','pointercancel','lostpointercapture'])
     renderer.domElement.addEventListener(kind,e=>{
       if(inspector.drag?.id===e.pointerId)inspector.drag=null;
-      if(globeDrag?.id===e.pointerId)globeDrag=null;
+      if(globeDrag?.id===e.pointerId){
+        const wasTap=kind==='pointerup'&&!globeDrag.dragged&&
+          clickVsDrag([globeDrag.startX,globeDrag.startY],[e.clientX,e.clientY]);
+        globeDrag=null;
+        if(wasTap){
+          pickGlobePoint(e.clientX,e.clientY);
+          e.preventDefault();
+        }
+      }
     });
   renderer.domElement.addEventListener('wheel',e=>{
     if(globe){
@@ -1150,6 +1255,7 @@ function initInput(){
   $('run').addEventListener('pointerdown',e=>{runTouch=true;e.currentTarget.setPointerCapture(e.pointerId)});
   for(const event of ['pointerup','pointercancel','lostpointercapture'])$('run').addEventListener(event,()=>runTouch=false);
   $('toggleGlobe').onclick=()=>setGlobe(!globe);
+  $('globeTravelConfirm').onclick=travelToSelectedGlobePoint;
   $('planetViewMode').onchange=e=>setPlanetColorMode(e.target.value);
   $('climateMonth').oninput=e=>setClimateMonth(e.target.value);
   $('climateHour').oninput=e=>setSolarHour(e.target.value);
@@ -1422,6 +1528,9 @@ try{
       return {x,z,candidates,ground:findGround(x,z),analytic:analyticGround(x,z)};
     },
     revision:INSPECTION_REV,hydrologyCouplingRevision:COUPLING_REV,planetFoundationRevision:EARTH_LAB_REV,profile,survey,runAudit:()=>({profile:profile(),survey:survey(2048),activeTiles:active.size,collisionReady:!!findGround(player.x,player.z)}),
+    getGlobeTravelState:()=>({...travelState,globe,travelLoading}),
+    chooseGlobeTravelPoint:selectGlobePointByDirection,
+    travelToSelectedGlobePoint,
     getPlayer:()=>({direction:directionFromTangent(frame,player.x,player.z),x:player.x,z:player.z}),getStreaming:()=>({active:active.size,pending:queue.length,built,disposed,maxBuildMs,fps})
   });
 }catch(e){boot.fail(e,'ENGINE_INITIALIZATION');console.error(e)}
