@@ -47,3 +47,12 @@ Oppgave: bruker valgte alternativ 1 etter P1.4. Skjermbilde av P1.4 ved C0-P2 vi
 - Headless SwiftShader-test med samme 1600×900 scene gjennomført på ca. 49 sekunder. Denne målingen sier **ikke** noe om faktisk iPhone-ytelse.
 - ADM .NET Release-build: **0 feil, 0 kompilatoradvarsler**. ADM-katalogkontroll: **13 systemer, 0 feil, 14 allerede eksisterende udeklarerte avhengighetsadvarsler, 0 uregistrerte JS-filer**.
 - Visuell kvalitetsvurdering etter siste test: De store repeterende trekantformene fra P1.4 er tydelig redusert, men mindre repetitive farge-/skyggepartier og forholdsvis ensfarget berg er fortsatt synlig. **Ikke endelig visuell godkjenning.**
+
+## Direkte verifisert i publisert ADM (WPF/WebView2)
+
+- ADM er publisert til den eksisterende `publish`-installasjonen og startet som responsiv Windows-prosess.
+- Windows UI Automation valgte **Spillstasjon → Reise**, fant justerbart førstepersonskamera og bekreftet standardinnstilling **55°**.
+- **«P1.4 · Neste fjellprovins»** ble trykket gjennom WPF og førte til faktisk lokal reisefunksjon på `feature/mountain-p141-cliff-surfaces`.
+- ADM bekreftet **«Fjellutsikt lastet – C0-P2»**, faktisk rygg **3 694 moh.**, høydeforskjell **784 m**, og synlig rygg **5,0 km** unna.
+- ADM viste de nye faktiske P1.4.1-metrikkene: **38 terrengfelt med ekstra oppløsning**, **31 felt med fysiske klippenormaler**, **2 226 sømtilpassede celler**, **2 656 ekstra sømvertikser**, ingen mørke skjørt.
+- P1.4.1 er verifisert i lokal isolert testgren og **ikke flettet inn i `main`**. Mobilytelse må kontrolleres særskilt.
