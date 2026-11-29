@@ -70,3 +70,10 @@ RiverGenerator → Climate → Biome → Vegetation
 - Prosessen er kun en modell: H.5.2.1-kilden har ikke målt Q, og begrensede månedlige vannmengder gir derfor beskjedne nedskjæringer. Vi har **ikke** økt parameteren kunstig for å få flere meter graving.
 - **Globalt spillterreng ble ikke endret**; 6 371 km planet-radius, verdenfrø 206414, kontinental geografi, polarvisning, 55° FPS-kamera og eksisterende kollisjon forblir uendret.
 - ADM .NET Release-build: **0 advarsler, 0 feil**. Katalogkontroll: **14 systemer, 0 feil, 17 registrerte avhengighetsadvarsler, 0 uregistrerte JS-filer**. WPF/WebView2-reise kontroll og live erosjonsstatus kontrolleres separat.
+
+## Verifisert Windows ADM / WPF-operasjon
+
+- ADM `publish/AFTERFALL.Manager.exe` er bygget og startet på nytt med P1.5-katalogen.
+- UI Automation fant faktisk **Spillstasjon → Reise → «P1.5 · Beregn erosjon fra hydrologi»**, og trykket knappen i WPF. Den innebygde WebView2 kjørte arbeidet via separat ES Worker.
+- Live status fra ADM: **«P1.5 · Hydrologisk pilot · 3 204 mottakerstyrte kanaler, maks 2,2 m nedskjæring. Kun beregningsforhåndsvisning – ikke global graving.»**
+- Funksjonalitet er verifisert mot samme testregion som nettlesertesten. Dette er ikke en akseptanse av ferdig global erosjon.
