@@ -9,7 +9,7 @@
  * lake water levels, terrain incision, or authoritative construction water.
  */
 import {
-  EARTH_SEED, R, chooseSpawn, createTangentFrame,
+  EARTH_SEED, chooseSpawn, createTangentFrame, faceCoords,
   directionFromTangent, terrainHeight, greatCircleMeters
 } from './earth-model.mjs';
 import {groupLakeBasins,buildRiverChains,buildHydraulicProfiles} from './hydrology-model.mjs';
@@ -18,7 +18,6 @@ export const COUPLING_REV='A.3.9.1.3.4.3.3';
 const DELTA=[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[-1,1],[1,-1],[1,1]];
 const EPS=1e-4;
 const M2_PER_KM2=1e6;
-const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
 class MinHeap{
   constructor(){this.data=[]}
@@ -162,7 +161,6 @@ export function buildCoupledRegionalHydrology(globalModel,{
     const dot=anchor[0]*g.direction[0]+anchor[1]*g.direction[1]+anchor[2]*g.direction[2];
     if(dot>best){best=dot;nearest=g.id}
   }
-  const nearestNode=graph.nodes[nearest];
   const globalCatchment=traceGlobalCatchment(graph,drainage,nearest);
   const next=drainage.downstream[nearest];
   const nextDirection=next>=0?graph.nodes[next].direction:null;
@@ -237,7 +235,11 @@ export function buildCoupledRegionalHydrology(globalModel,{
     x:Math.min(regionsPerSide-1,Math.floor(p.col/cellsPerRegion)),
     z:Math.min(regionsPerSide-1,Math.floor(p.row/cellsPerRegion))
   });
-  const regionKey=({x,z})=>`RG:${EARTH_SEED}:${x}:${z}:${regionSizeMeters}:${cellMeters}`;
+  const cube=faceCoords(anchor);
+  const clusterId='RCG:'+EARTH_SEED+':'+cube.face+':'+
+    Math.round(cube.u*1e8)+':'+Math.round(cube.v*1e8)+
+    ':'+regionSizeMeters+':'+cellMeters+':'+regionsPerSide;
+  const regionKey=({x,z})=>clusterId+':'+x+':'+z;
   for(const v of nodes){
     const id=v.id,receiver=downstream[id];
     if(receiver<0&&!v.boundary&&v.elevation>0)internalSeamTerminals++;
@@ -311,6 +313,7 @@ export function buildCoupledRegionalHydrology(globalModel,{
 
   const summary={
     revision:COUPLING_REV,seed:EARTH_SEED,
+    clusterId,
     globalParentNode:nearest,globalParentReceiver:next,
     globalCatchment,
     globalParentGridKm:graph.nominalCellMeters/1000,
