@@ -298,39 +298,113 @@ function ensureCoupledModel(){
   }
   return coupled;
 }
+function makeInspectionMesh(vertices,color,order,opacity=1){
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+  const mesh=new THREE.Mesh(g,new THREE.MeshBasicMaterial({
+    color,side:THREE.DoubleSide,transparent:opacity<1,opacity,
+    depthWrite:false,depthTest:false,fog:false
+  }));
+  mesh.renderOrder=order;
+  return mesh;
+}
 function ensureCoupledOverlay(){
   if(coupledOverlay)return;
-  const model=ensureCoupledModel(),group=new THREE.Group();
-  const palette={minor:0xffbb70,tributary:0xff7c9c,mainstem:0xe37dff};
+  const start=performance.now(),model=ensureCoupledModel();
+  const guide=buildHydrologyInspectionGeometry(model,{sampleStepMeters:110,arrowEvery:4});
+  const group=new THREE.Group();
+  const palette={
+    minor:0xffb951,
+    tributary:0x52dcf6,
+    mainstem:0xf48df1
+  };
   for(const kind of ['minor','tributary','mainstem']){
-    const positions=[];
-    for(const edge of model.riverEdges){
-      if(edge.riverClass!==kind)continue;
-      const a=edge.fromLocal,b=edge.toLocal,segments=Math.max(1,Math.ceil(edge.distanceMeters/100));
-      const endpoint=(t)=>{
-        const x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t;
-        const d=directionFromTangent(model.frame,x,z);
-        return worldToTangent(frame,d,terrainHeight(d)+1);
-      };
-      let prev=endpoint(0);
-      for(let i=1;i<=segments;i++){
-        const next=endpoint(i/segments);
-        positions.push(...prev,...next);
-        prev=next;
-      }
-    }
-    if(!positions.length)continue;
-    const geometry=new THREE.BufferGeometry();
-    geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-    group.add(new THREE.LineSegments(geometry,new THREE.LineBasicMaterial({
-      color:palette[kind],transparent:true,opacity:.88,depthTest:false
-    })));
+    const data=guide.groups[kind];
+    if(!data.fill.length)continue;
+    group.add(makeInspectionMesh(data.outline,0x101b28,51,.95));
+    group.add(makeInspectionMesh(data.fill,palette[kind],52,.96));
   }
-  group.name='Hydrologi – diagnostiske linjer, IKKE vannflater';
+  const arrows=makeInspectionMesh(guide.arrows,0xf5f7c8,55,.99);
+  arrows.userData.inspectionOnly=true;
+  arrows.visible=inspector.active;
+  group.add(arrows);
+  const borders=makeInspectionMesh(guide.boundaries,0x77ffe0,54,.94);
+  borders.userData.inspectionOnly=true;
+  borders.visible=inspector.active;
+  group.add(borders);
+  group.name='Hydrologi – brede diagnostiske løp, IKKE vann';
   scene.add(group);
   coupledOverlay=group;
+  guideStats=guide.stats;
+  guideBuildMs=performance.now()-start;
+}
+function setInspection(flag){
+  const enabled=Boolean(flag);
+  if(enabled===inspector.active||(!bootReady&&enabled))return;
+  if(enabled){
+    if(globe)setGlobe(false);
+    if(document.pointerLockElement)document.exitPointerLock?.();
+    inspector.x=player.x;inspector.z=player.z;
+    inspector.yaw=player.yaw;
+    inspector.tilt=1.17;
+    inspector.altitude=1400;
+    inspector.wasCoupledShown=coupledShown;
+    inspector.renderedFrames=0;
+    inspector.active=true;
+    coupledShown=true;
+    ensureCoupledOverlay();
+    coupledOverlay.visible=true;
+    for(const mesh of coupledOverlay.children)
+      if(mesh.userData.inspectionOnly)mesh.visible=true;
+    scene.fog=null;
+    $('inspectionPanel').hidden=false;
+    $('reticle').style.display='none';
+    $('inspect').setAttribute('aria-pressed','true');
+    $('inspect').textContent='Avslutt inspeksjon';
+    $('coupled').textContent='Skjul regionalt nett';
+    document.body.classList.add('is-inspecting');
+    updateInspectionCamera(0);
+    planTiles();
+  }else{
+    inspector.active=false;
+    inspector.drag=null;
+    scene.fog=defaultFog;
+    coupledShown=inspector.wasCoupledShown;
+    if(coupledOverlay){
+      coupledOverlay.visible=coupledShown;
+      for(const mesh of coupledOverlay.children)
+        if(mesh.userData.inspectionOnly)mesh.visible=false;
+    }
+    $('inspectionPanel').hidden=true;
+    $('reticle').style.display=globe?'none':'block';
+    $('inspect').setAttribute('aria-pressed','false');
+    $('inspect').textContent='🔎 Inspeksjonsmodus';
+    $('coupled').textContent=coupledShown?'Skjul regionalt nett':'Koblede regioner';
+    document.body.classList.remove('is-inspecting');
+    keys.clear();
+    planTiles();
+  }
+}
+function resetInspection(){
+  if(!inspector.active)return;
+  inspector.x=player.x;inspector.z=player.z;
+  inspector.yaw=player.yaw;inspector.tilt=1.17;
+  inspector.altitude=1400;
+  updateInspectionCamera(0);
+}
+function inspectionStatus(){
+  return {
+    revision:INSPECTION_REV,active:inspector.active,
+    x:inspector.x,z:inspector.z,
+    yaw:inspector.yaw,tilt:inspector.tilt,
+    altitudeMeters:inspector.altitude,renderedFrames:inspector.renderedFrames,
+    guideBuildMs,guideGeometry:guideStats,
+    playerFrozenWhenInspecting:true,
+    physicalWaterMeshes:false
+  };
 }
 function setGlobe(flag){
+  if(flag&&inspector.active)setInspection(false);
   globe=flag;
   $('toggleGlobe').textContent=globe?'Tilbake til spiller':'Globus';
   $('reticle').style.display=globe?'none':'block';
