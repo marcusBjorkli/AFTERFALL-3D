@@ -31,6 +31,9 @@ import {globalProvinceView,GLOBAL_PROVINCE_VIEWS_REV} from './global-province-vi
 import {TERRAIN_LOD_SEAMS_REV,terrainLodSegments,buildTerrainSeamPlan,stitchTerrainTileBorders} from './terrain-lod-seams.mjs';
 import {coherentPlanetNoise} from './terrain-generator.mjs';
 import {terrainVisibilitySettings} from './terrain-horizon-visibility-p154a.mjs';
+import {DISTANT_MOUNTAIN_LOD_REV,DISTANT_MOUNTAIN_LOD_CONFIG,
+  selectDistantMountainLandmarks,buildDistantMountainPatch}
+ from './distant-mountain-lod-p154b.mjs';
 import {auditTerrainPerspective,auditGlobalPerspectiveCoverage,P154A_REFERENCE_SITES}
  from './terrain-perspective-audit-p154a.mjs';
 import {auditGlobalTerrainCoverage} from './global-terrain-coverage-p154.mjs';
@@ -54,6 +57,9 @@ let climateDay=167,planetColorMode='biome',recolorQueue=[];
 let keys=new Set(),lookDrag=null,stickDrag=null,axes={x:0,z:0},runTouch=false,wire=false;
 const active=new Map();let queue=[],wanted=new Set(),fps=0,lastFrame=performance.now(),lastReplan=0,lastHUD=0;
 let terrainSeamPlans=new Map(),terrainSegmentMap=new Map(),lastTerrainTileSignature='';
+const distantMountainMeshes=new Map();
+let distantMountainQueue=[],distantMountainWanted=new Set(),distantMountainBuilds=0;
+let lastDistantMountainBuild=0,lastDistantMountainPlan=0;
 const terrainCliffMetrics=new Map();
 let built=0,disposed=0,maxBuildMs=0,pendingCollision=0,bootReady=false,diagnostic=null;
 const moveDebug={keydown:0,updates:0,blockedSlope:0,blockedUnloaded:0,lastIncline:null,lastInput:null};
@@ -324,7 +330,66 @@ function makeMesh(tile){
   scene.add(mesh);active.set(tile.id,{data,mesh,seamSignature:seam.signature});built++;
   maxBuildMs=Math.max(maxBuildMs,performance.now()-start);
 }
+function clearDistantMountainTiles(){
+  for(const mesh of distantMountainMeshes.values()){
+    scene?.remove(mesh);mesh.geometry.dispose();mesh.material.dispose();
+  }
+  distantMountainMeshes.clear();
+  distantMountainQueue=[];distantMountainWanted.clear();
+  lastDistantMountainPlan=0;
+}
+function planDistantMountainTiles(){
+  // Summits beyond the near 64m–16km quadtree are not generated at all by
+  // selectTiles(). Select geographically real, skyline-visible anchors.
+  if(!frame||!player||inspector.active)return;
+  const playerD=directionFromTangent(frame,player.x,player.z);
+  const h=terrainHeight(playerD);
+  const near=terrainVisibilitySettings(h,{touch:window.matchMedia?.('(pointer: coarse)')?.matches??false});
+  const touch=window.matchMedia?.('(pointer: coarse)')?.matches??false;
+  const candidates=selectDistantMountainLandmarks(playerD,h+1.72,{
+    nearTerrainRadiusMeters:near.viewRadiusMeters,maxPatches:touch?2:6
+  });
+  distantMountainWanted=new Set(candidates.map(c=>c.id));
+  for(const [key,mesh] of distantMountainMeshes){
+    if(distantMountainWanted.has(key))continue;
+    scene.remove(mesh);mesh.geometry.dispose();mesh.material.dispose();
+    distantMountainMeshes.delete(key);
+  }
+  distantMountainQueue=candidates.filter(c=>!distantMountainMeshes.has(c.id));
+  lastDistantMountainPlan=performance.now();
+}
+function processDistantMountainQueue(){
+  if(!bootReady||travelLoading||globe||inspector.active||
+     !distantMountainQueue.length||performance.now()-lastDistantMountainBuild<450)return;
+  const c=distantMountainQueue.shift();
+  if(!distantMountainWanted.has(c.id)||distantMountainMeshes.has(c.id))return;
+  const patch=buildDistantMountainPatch(frame,c);
+  const geom=new THREE.BufferGeometry();
+  geom.setAttribute('position',new THREE.BufferAttribute(patch.positions,3));
+  const colors=new Float32Array(patch.elevations.length*3);
+  const d=patch.unitDirections;
+  const haze=THREE.MathUtils.clamp(c.distanceMeters/680000,.16,.56);
+  const diffuse=new THREE.Color();
+  for(let i=0;i<patch.elevations.length;i++){
+    diffuse.copy(paint(patch.elevations[i],[d[3*i],d[3*i+1],d[3*i+2]]));
+    diffuse.lerp(fogColor,haze);
+    colors[3*i]=diffuse.r;colors[3*i+1]=diffuse.g;colors[3*i+2]=diffuse.b;
+  }
+  geom.setAttribute('color',new THREE.BufferAttribute(colors,3));
+  geom.setIndex(new THREE.BufferAttribute(patch.indices,1));
+  geom.computeVertexNormals();
+  // No artificial elevation or visual camera curvature correction.
+  // Fog is already applied once in per-vertex atmospheric color; disable
+  // exp2 here because it otherwise erases a 220km summit completely.
+  const mat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,
+    side:THREE.DoubleSide,fog:false});
+  const mesh=new THREE.Mesh(geom,mat);mesh.frustumCulled=true;
+  scene.add(mesh);distantMountainMeshes.set(c.id,mesh);
+  distantMountainBuilds++;
+  lastDistantMountainBuild=performance.now();
+}
 function clearTiles(){
+  clearDistantMountainTiles();
   for(const {mesh} of active.values()){scene.remove(mesh);mesh.geometry.dispose();disposed++}
   active.clear();queue=[];wanted.clear();
   terrainSeamPlans.clear();terrainSegmentMap.clear();terrainCliffMetrics.clear();
@@ -342,6 +407,7 @@ function planTiles(){
   // An unchanged quadtree must not rebuild its stitching every 220ms.
   const signature=list.map(t=>t.id).sort().join('|');
   if(signature===lastTerrainTileSignature)return;
+  planDistantMountainTiles();
   lastTerrainTileSignature=signature;
   const nextSegments=new Map();
   for(const tile of list){
@@ -392,6 +458,7 @@ function processQueue(){
         globeSelection?.longitudeDegrees?.toFixed(3)+'°');
     }
   }
+  processDistantMountainQueue();
   if(!bootReady){
     const nearby=[...wanted].filter(id=>{
       const t=active.get(id)?.data.tile??queue.find(a=>a.id===id);
@@ -2138,6 +2205,11 @@ try{
     getGlobalTerrainCoverage:()=>globalTerrainCoverage,
     runTerrainPerspectiveAudit,
     getTerrainPerspectiveReport:()=>terrainPerspectiveReport,
+    getDistantMountainLOD:()=>({revision:DISTANT_MOUNTAIN_LOD_REV,
+      activeMeshes:distantMountainMeshes.size,pendingMeshes:distantMountainQueue.length,
+      visibleCandidates:distantMountainWanted.size,built:distantMountainBuilds,
+      farCameraMeters:DISTANT_MOUNTAIN_LOD_CONFIG.farCameraMeters,
+      preservesOriginalPhysicalSummitHeight:true}),
     getErosionPilotCrossSection:()=>erosionPilotResult?.crossSection??[],
     requestErosionPilot,
     getPipelineAudit:()=>pipelineAuditResult,

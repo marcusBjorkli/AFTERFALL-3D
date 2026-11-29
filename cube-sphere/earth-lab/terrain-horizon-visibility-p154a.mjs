@@ -10,7 +10,7 @@ export const HORIZON_CONFIG=Object.freeze({
  maxTouchTerrainMeters:64000,
  nearViewBaseMeters:68000,
  highlandBonusMeters:28000,
- farPlaneMeters:120000,
+ farPlaneMeters:410000, // distant physical mountain patches, not a 410km full 64m landscape
  nearFogDensity:0.000023,
  mountainFogDensity:0.0000065,
  distantTileSizeMeters:16384

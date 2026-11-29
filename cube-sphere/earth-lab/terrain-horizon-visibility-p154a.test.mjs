@@ -13,7 +13,7 @@ test('HV01: first-person distant landscape is not clipped at 22–38km, Earth ra
  assert.ok(mount.viewRadiusMeters<=96000);
  assert.ok(terrainVisibilitySettings(450,{touch:true}).viewRadiusMeters<=64000);
  assert.ok(low.fogDensity>mount.fogDensity);
- assert.equal(low.farPlaneMeters,120000);
+ assert.equal(low.farPlaneMeters,410000);
  assert.equal(low.physicalRadiusUnchanged,true);
  assert.equal(low.firstPersonFieldOfViewUnchanged,true);
 });
