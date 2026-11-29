@@ -4,7 +4,9 @@ import {
   createTangentFrame,directionFromTangent,worldToTangent,terrainSample,terrainHeight,
   selectTiles,tileMesh,meshGroundY,profile,survey,continentalReliefSurvey,faceDirection,localMoveDelta
 } from './earth-model.mjs';
-import {buildEarthHydrology,drainageSummary} from './hydrology-model.mjs';
+import {drainageSummary} from './hydrology-model.mjs';
+import {buildCalibratedEarthHydrology,calibratedSummary} from './hydrology-calibration.mjs';
+import {buildRegionalHydrology,summarizeRegionalHydrology} from './regional-hydrology.mjs';
 
 const $=id=>document.getElementById(id);
 const boot=window.AFTERFALL_LOADING;
@@ -17,7 +19,7 @@ let keys=new Set(),lookDrag=null,stickDrag=null,axes={x:0,z:0},runTouch=false,wi
 const active=new Map();let queue=[],wanted=new Set(),fps=0,lastFrame=performance.now(),lastReplan=0,lastHUD=0;
 let built=0,disposed=0,maxBuildMs=0,pendingCollision=0,bootReady=false,diagnostic=null;
 const moveDebug={keydown:0,updates:0,blockedSlope:0,blockedUnloaded:0,lastIncline:null,lastInput:null};
-let hydro=null,hydroOverlay=null,hydroShown=false;
+let hydro=null,hydroOverlay=null,hydroShown=false,regionalHydro=null;
 const terrainMat=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:1,metalness:0});
 const fogColor=new THREE.Color(background);
 
@@ -180,35 +182,53 @@ function globeGeometry(){
 }
 function ensureHydrologyOverlay(){
   if(hydroOverlay||!globeMesh)return;
-  const started=performance.now();hydro=buildEarthHydrology(32,{riverMinAreaKm2:28000});
-  const positions=[];
-  for(const chain of hydro.drainage.riverChains){
-    const pts=chain.centerlineNodeIds;
-    for(let i=0;i<pts.length-1;i++){
-      const a=hydro.graph.nodes[pts[i]].direction;
-      const b=hydro.graph.nodes[pts[i+1]].direction;
-      for(const d of [a,b])positions.push(d[0]*3.035,d[1]*3.035,d[2]*3.035);
+  const started=performance.now();
+  // Every terrestrial point still drains to a receiver. A displayed river
+  // needs upstream land area, not merely a drainage link.
+  hydro=buildCalibratedEarthHydrology(32,{
+    minUpstreamLandCells:8,minCatchmentKm2:28000,
+    tributaryCells:20,mainstemCells:60
+  });
+  const group=new THREE.Group();
+  const appearances={
+    minor:{color:0x81b4bd,opacity:.50},
+    tributary:{color:0x73d2e8,opacity:.76},
+    mainstem:{color:0xa0f0ff,opacity:1}
+  };
+  for(const kind of ['minor','tributary','mainstem']){
+    const positions=[];
+    for(const edge of hydro.drainage.riverEdges){
+      if(edge.riverClass!==kind)continue;
+      for(const d of [edge.fromDirection,edge.toDirection])
+        positions.push(d[0]*3.035,d[1]*3.035,d[2]*3.035);
     }
+    if(!positions.length)continue;
+    const geometry=new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+    const look=appearances[kind];
+    group.add(new THREE.LineSegments(geometry,new THREE.LineBasicMaterial({
+      color:look.color,transparent:look.opacity<1,opacity:look.opacity,
+      depthTest:false
+    })));
   }
-  const g=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-  const lines=new THREE.LineSegments(g,new THREE.LineBasicMaterial({
-    color:0x7fd5fa,transparent:true,opacity:.9,depthTest:false
-  }));
   const lakeVerts=[];
   for(const lake of hydro.drainage.lakeBasins){
-    const v=lake.centerDirection;lakeVerts.push(v[0]*3.045,v[1]*3.045,v[2]*3.045);
+    const v=lake.centerDirection;
+    lakeVerts.push(v[0]*3.045,v[1]*3.045,v[2]*3.045);
   }
   const lg=new THREE.BufferGeometry();
   lg.setAttribute('position',new THREE.Float32BufferAttribute(lakeVerts,3));
-  const lakes=new THREE.Points(lg,new THREE.PointsMaterial({
+  group.add(new THREE.Points(lg,new THREE.PointsMaterial({
     color:0x35b8e9,size:5,sizeAttenuation:false,depthTest:false
-  }));
-  const group=new THREE.Group();group.add(lines,lakes);globeMesh.add(group);
+  })));
+  globeMesh.add(group);
   hydroOverlay=group;
-  $('report').textContent=JSON.stringify({hydrology:drainageSummary(hydro.drainage),
-    model:'Global coarse catchments only; no local water surfaces or waterfalls',
-    buildMs:Math.round(performance.now()-started)},null,2);
+  $('report').textContent=JSON.stringify({
+    hydrology:drainageSummary(hydro.drainage),
+    calibratedNetwork:calibratedSummary(hydro.drainage),
+    model:'Continental drainage guides; not local river meshes or verified lake shores',
+    buildMs:Math.round(performance.now()-started)
+  },null,2);
 }
 function setGlobe(flag){
   globe=flag;
@@ -265,7 +285,13 @@ function initInput(){
   };
   $('audit').onclick=()=>{
     const s=survey(1024),near=findGround(player.x,player.z);
-    diagnostic={...profile(),survey:s,continentalRelief:continentalReliefSurvey(2048),hydrology:hydro?drainageSummary(hydro.drainage):null,tiles:{active:active.size,pending:queue.length},
+    const localCenter=directionFromTangent(frame,player.x,player.z);
+    regionalHydro=buildRegionalHydrology(localCenter,{
+      sizeMeters:16000,cellMeters:500,
+      minStreamCells:12,minStreamCatchmentKm2:2,
+      tributaryCells:40,mainstemCells:120
+    });
+    diagnostic={...profile(),survey:s,continentalRelief:continentalReliefSurvey(2048),hydrology:hydro?drainageSummary(hydro.drainage):null,hydrologyCalibration:hydro?calibratedSummary(hydro.drainage):null,regionalHydrology:summarizeRegionalHydrology(regionalHydro),tiles:{active:active.size,pending:queue.length},
       player:{x:player.x,z:player.z,collisionFromMesh:!!near,collisionTileMeters:near?.size??null},
       note:'Browser/WebGL appearance, streaming and collision require manual verification'};
     $('report').textContent=JSON.stringify(diagnostic,null,2);
@@ -331,7 +357,10 @@ try{
     renderer.setSize(innerWidth,innerHeight);
   });
   window.AFTERFALL_EARTH_LAB=Object.freeze({
-    getHydrologySummary:()=>hydro?drainageSummary(hydro.drainage):null,
+    getHydrologySummary:()=>hydro?{
+      ...drainageSummary(hydro.drainage),calibration:calibratedSummary(hydro.drainage)
+    }:null,
+    getRegionalHydrologySummary:()=>regionalHydro?summarizeRegionalHydrology(regionalHydro):null,
     getHydrologyBasins:()=>hydro?hydro.drainage.lakeBasins.map(b=>({
       id:b.id,classification:b.classification,areaKm2:b.areaKm2,
       waterLevelMeters:b.waterLevelMeters,maxDepthMeters:b.maxDepthMeters,
