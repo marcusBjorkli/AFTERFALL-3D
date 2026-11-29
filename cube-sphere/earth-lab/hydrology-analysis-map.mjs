@@ -7,10 +7,10 @@ export const HYDRO_MAP_REV='A.3.9.1.3.4.3.I2';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export const DEFAULT_MAP_LAYERS=Object.freeze({
   topography:true,contours:true,basins:false,accumulation:true,rivers:true,
-  directions:true,runoff:true,seams:true,lakes:true
+  directions:true,runoff:true,seams:true,clusterTransfers:true,lakes:true
 });
 
-export function buildHydrologyAnalysisMap(model,{contourIntervalMeters=null}={}){
+export function buildHydrologyAnalysisMap(model,{contourIntervalMeters=null,connectivity=null}={}){
   if(!model?.nodes?.length||!model?.riverEdges||!model?.downstream||
       !model?.summary)throw TypeError('Coupled regional hydrology is required');
   const side=Math.round(Math.sqrt(model.nodes.length)),cells=side-1;
@@ -83,15 +83,23 @@ export function buildHydrologyAnalysisMap(model,{contourIntervalMeters=null}={})
   const minMax={minElevationMeters:minHeight,maxElevationMeters:maxHeight,reliefMeters,
     contourIntervalMeters:interval,contourSegments:contourSegments.length,
     cellMeters,gridNodes:model.nodes.length,spanMeters:span,
-    mappedReaches:model.riverEdges.length,basins:terminalIds.length,
+    mappedReaches:model.riverEdges.length,
+    rawStreamCandidates:model.summary.rawStreamCandidates??model.riverEdges.length,
+    valleyRejectedCandidates:model.summary.valleyRejectedCandidates??0,
+    minValleyDepthMeters:model.summary.minValleyDepthMeters??0,
+    basins:terminalIds.length,
     maxInteriorContributingAreaKm2,
     openBoundaryOutlets:model.summary.openBoundaryOutlets,
     maxReceiverPathNodes:maxPath,physicalWaterMeshes:false,
+    supercluster:connectivity?.summary??null,
     visualHeightNormalization:true};
   return {revision:HYDRO_MAP_REV,side,cells,cellMeters,span,half,
     heights,outlets,terminalIds,contourSegments,contributingAreaKm2,summary:minMax,
     riverEdges:model.riverEdges,lakeCandidates:model.lakeBasins,
-    downstream:model.downstream,nodes:model.nodes};
+    downstream:model.downstream,nodes:model.nodes,
+    clusterTransfers:connectivity?.transfers??[],
+    clusterCount:connectivity?.clusterCount??1,
+    parentBasinCandidate:connectivity?.globalCatchmentCandidateId??null};
 }
 export function getHydrologyMapNode(map,x,z){
   if(!map?.heights)throw TypeError('Map required');
@@ -182,6 +190,39 @@ export function renderHydrologyAnalysisMap(ctx,width,height,map,view={},layers=D
       ctx.moveTo(c.x,c.y);ctx.lineTo(d.x,d.y);ctx.stroke();
     }
     ctx.setLineDash([]);
+  }
+  if(layers.clusterTransfers&&map.clusterTransfers.length){
+    // Coupling arrows show actual ONE-NODE receiver links crossing an
+    // internal 16km cluster seam. The source shares the same grid ID.
+    // Do not interpret arrow thickness as discharge.
+    const max=300,step=Math.max(1,Math.ceil(map.clusterTransfers.length/max));
+    for(let i=0;i<map.clusterTransfers.length;i+=step){
+      const edge=map.clusterTransfers[i],
+        a=project(edge.fromLocal.x,edge.fromLocal.z),
+        b=project(edge.toLocal.x,edge.toLocal.z);
+      const vx=b.x-a.x,vy=b.y-a.y,n=Math.hypot(vx,vy);
+      if(n<.05)continue;
+      const ux=vx/n,uy=vy/n;
+      ctx.strokeStyle=edge.selectedRiver?'#f8a0f9':'#f5fff2';
+      ctx.fillStyle=ctx.strokeStyle;ctx.lineWidth=edge.selectedRiver?3:1.4;
+      ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
+      const tx=a.x+vx*.7,ty=a.y+vy*.7;
+      ctx.beginPath();ctx.moveTo(tx+ux*3,ty+uy*3);
+      ctx.lineTo(tx-ux*3-uy*2.1,ty-uy*3+ux*2.1);
+      ctx.lineTo(tx-ux*3+uy*2.1,ty-uy*3-ux*2.1);
+      ctx.closePath();ctx.fill();
+    }
+  }
+  if(map.clusterCount===4){
+    ctx.save();ctx.font='bold 13px system-ui';ctx.fillStyle='#f0fffd';
+    ctx.textAlign='center';ctx.shadowColor='#132d2f';ctx.shadowBlur=4;
+    for(let k=0;k<4;k++){
+      const cx=(k%2?map.half*.5:-map.half*.5),
+        cz=(k<2?-map.half*.5:map.half*.5);
+      const c=project(cx,cz);
+      ctx.fillText('K'+k,c.x,c.y);
+    }
+    ctx.restore();
   }
   if(layers.runoff){
     // Sparse receiver arrows expose sheet runoff even where the modeled

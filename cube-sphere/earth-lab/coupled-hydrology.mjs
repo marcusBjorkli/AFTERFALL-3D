@@ -113,6 +113,8 @@ export function buildCoupledRegionalHydrology(globalModel,{
   lakeMinDepthMeters=2,
   outletPolicy='global-guided',
   routingMode='priority-tree',
+  minValleyDepthMeters=0,
+  valleyHalfWidthCells=3,
   heightAt=(dir)=>terrainHeight(dir)
 }={}){
   if(!globalModel?.graph?.nodes||!globalModel?.drainage?.downstream)
@@ -132,6 +134,9 @@ export function buildCoupledRegionalHydrology(globalModel,{
     throw RangeError('Invalid outletPolicy');
   if(!['priority-tree','steepest-filled'].includes(routingMode))
     throw RangeError('Invalid routingMode');
+  if(!Number.isFinite(minValleyDepthMeters)||minValleyDepthMeters<0||minValleyDepthMeters>100)
+    throw RangeError('Invalid minValleyDepthMeters');
+  validInt(valleyHalfWidthCells,'valleyHalfWidthCells',1,8);
   if(typeof heightAt!=='function')throw TypeError('heightAt must be a function');
   const cellsPerRegion=regionSizeMeters/cellMeters;
   if(!Number.isInteger(cellsPerRegion)||cellsPerRegion<4||cellsPerRegion>64||
@@ -278,6 +283,22 @@ export function buildCoupledRegionalHydrology(globalModel,{
   if(relativeMassError>1e-11)throw Error('Coupled runoff conservation failure');
 
   const riverEdges=[],classes={minor:0,tributary:0,mainstem:0};
+  let rawStreamCandidates=0,valleyRejectedCandidates=0;
+  // Channel selection is deliberately separate from the mass-conserving
+  // receiver tree. A line of large raster-contributing area alone does
+  // not establish that a channel occupies a real convergent valley.
+  function hasTransverseValley(v,receiver){
+    if(minValleyDepthMeters===0)return true;
+    const dr=receiver.row-v.row,dc=receiver.col-v.col;
+    const leftCol=v.col-dr*valleyHalfWidthCells,
+      leftRow=v.row+dc*valleyHalfWidthCells;
+    const rightCol=v.col+dr*valleyHalfWidthCells,
+      rightRow=v.row-dc*valleyHalfWidthCells;
+    if([leftCol,leftRow,rightCol,rightRow].some(n=>n<0||n>divisions))return false;
+    const left=nodes[leftRow*side+leftCol].elevation,
+      right=nodes[rightRow*side+rightCol].elevation;
+    return Math.min(left,right)-v.elevation>=minValleyDepthMeters;
+  }
   const lakeCandidates=[];
   let maxLakeDepth=0;
   let crossRegionReaches=0,internalSeamTerminals=0;
@@ -301,7 +322,10 @@ export function buildCoupledRegionalHydrology(globalModel,{
     }
     if(v.elevation<=0||receiver<0||landCells[id]<minStreamLandCells||
        landAreaM2[id]<minStreamCatchmentKm2*M2_PER_KM2)continue;
-    const target=nodes[receiver],distanceMeters=greatCircleMeters(v.direction,target.direction);
+    rawStreamCandidates++;
+    const target=nodes[receiver];
+    if(!hasTransverseValley(v,target)){valleyRejectedCandidates++;continue;}
+    const distanceMeters=greatCircleMeters(v.direction,target.direction);
     const riverClass=landCells[id]>=mainstemCells?'mainstem':
       landCells[id]>=tributaryCells?'tributary':'minor';
     const fromRegion=regionKey(ownership(v)),toRegion=regionKey(ownership(target));
@@ -379,6 +403,8 @@ export function buildCoupledRegionalHydrology(globalModel,{
     totalLandNodes:nodes.filter(v=>v.elevation>0).length,
     dryAreaKm2:dryAreaM2/M2_PER_KM2,
     mappedRiverReaches:riverEdges.length,
+    rawStreamCandidates,valleyRejectedCandidates,
+    minValleyDepthMeters,valleyHalfWidthCells,
     riverChains:riverChains.length,
     riverClasses:classes,
     crossRegionReaches,internalSeamTerminals,
