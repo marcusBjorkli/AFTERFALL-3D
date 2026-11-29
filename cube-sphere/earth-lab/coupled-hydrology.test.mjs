@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildCalibratedEarthHydrology} from './hydrology-calibration.mjs';
-import {buildCoupledRegionalHydrology,summarizeCoupling} from './coupled-hydrology.mjs';
+import {buildCoupledRegionalHydrology,summarizeCoupling,traceGlobalCatchment} from './coupled-hydrology.mjs';
 import {chooseSpawn,directionAt,EARTH_SEED} from './earth-model.mjs';
 
 const global=buildCalibratedEarthHydrology(32);
@@ -146,4 +146,27 @@ test('HG06: real seeded 4-region terrain exposes only provisional constraints',(
   assert.equal(model.summary.globalParentGridKm>100,true);
   assert.equal(model.summary.globalFluxMagnitudesKnown,false);
   console.log('Coupled hydrology pilot:',JSON.stringify(model.summary));
+});
+
+test('HG07: pilot regional cluster retains auditable parent catchment and actual coarse ocean outlet',()=>{
+  const result=buildCoupledRegionalHydrology(global,{
+    anchorDirection:anchor,regionSizeMeters:8000,cellMeters:500,
+    heightAt:synthetic
+  });
+  const lineage=result.summary.globalCatchment;
+  const expected=traceGlobalCatchment(global.graph,global.drainage,
+    result.summary.globalParentNode);
+  assert.deepEqual(lineage,expected);
+  assert.ok(lineage.basinId.startsWith('GCB:206414:'));
+  assert.ok(lineage.coarseRouteNodes>=1);
+  assert.ok(global.graph.nodes[lineage.oceanOutletNode].elevation<=0);
+  assert.equal(result.patches.length,4);
+  for(const patch of result.patches){
+    assert.equal(patch.globalCatchmentCandidateId,lineage.basinId);
+  }
+  for(const e of result.riverEdges){
+    assert.equal(e.globalCatchmentCandidateId,lineage.basinId);
+  }
+  assert.throws(()=>traceGlobalCatchment(global.graph,global.drainage,-1));
+  assert.throws(()=>traceGlobalCatchment(global.graph,global.drainage,999999));
 });
