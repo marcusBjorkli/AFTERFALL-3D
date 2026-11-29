@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
  MOUNTAIN_MASSIFS,MOUNTAIN_SIDE_CHAINS,MOUNTAIN_STRUCTURE,
- mountainReliefSample,mountainStructureDiagnostics,MOUNTAIN_GENERATOR_REV
+ mountainReliefSample,mountainStructureDiagnostics,MOUNTAIN_GENERATOR_REV,
+ EVEREST_CLASS_SUMMIT,EVEREST_REFERENCE_METERS,MAX_MOUNTAIN_ELEVATION_METERS
 } from './mountain-generator.mjs';
 import {
  terrainSample,terrainHeight,faceCoords,faceDirection,
@@ -46,7 +47,7 @@ test('MG02: physical massif heights are present in main ridges',()=>{
    const h=terrainSample(m.center);
    assert.equal(h.land,true,'Main massif center must be land: '+m.id);
    assert.ok(h.heightMeters>=1500,'Massif '+m.id+' has no physical high terrain: '+h.heightMeters);
-   assert.ok(h.heightMeters<=4700);
+   assert.ok(h.heightMeters<=9000);
    assert.ok(h.mountainUpliftMeters>1400);
    assert.equal(h.mountainStructure,m.id);
    assert.ok(h.mainMassifUpliftMeters>0);
@@ -109,4 +110,32 @@ test('MG08: invalid geography and unit inputs fail deterministically',()=>{
  assert.throws(()=>mountainReliefSample([0,0,0]),TypeError);
  assert.throws(()=>mountainReliefSample([NaN,0,0]),TypeError);
  assert.throws(()=>mountainReliefSample([1,0]),TypeError);
+});
+
+test('MG09: Everest-class summit is physical, localized and not height-clipped',()=>{
+ const massif=MOUNTAIN_MASSIFS[0],diag=mountainStructureDiagnostics();
+ assert.equal(diag.highestSummit.id,'M0-APEX');
+ assert.equal(diag.highestSummit.referenceMeters,EVEREST_REFERENCE_METERS);
+ assert.equal(MAX_MOUNTAIN_ELEVATION_METERS,9000);
+ let max=-Infinity,minimumNear=Infinity;
+ // Real-world 2 km horizontal spacing, independent of cube-face cells.
+ for(let a=-10;a<=10;a++)for(let b=-10;b<=10;b++){
+   const x=2000*a,z=2000*b;
+   const v=massif.center.map((c,i)=>c+massif.axis[i]*x/R+massif.normal[i]*z/R);
+   const d=unit(v),h=terrainSample(d);
+   assert.equal(h.land,true);
+   assert.ok(h.heightMeters>0&&h.heightMeters<MAX_MOUNTAIN_ELEVATION_METERS);
+   max=Math.max(max,h.heightMeters);minimumNear=Math.min(minimumNear,h.heightMeters);
+ }
+ assert.ok(Math.abs(max-EVEREST_REFERENCE_METERS)<120,'Highest sampled summit: '+max);
+ assert.ok(max-minimumNear>700,'Insufficient summit relief: '+(max-minimumNear));
+ const flank=terrainSample(atArc(massif.center,massif.axis,80000));
+ assert.ok(max-flank.heightMeters>1100,'No elevated summit over mountain shoulders');
+ const atPeak=terrainSample(EVEREST_CLASS_SUMMIT.direction);
+ assert.equal(atPeak.mountainStructure,'M0');
+ assert.ok(atPeak.summitBoostMeters>2000);
+ const frame=createTangentFrame(EVEREST_CLASS_SUMMIT.direction);
+ const mesh=tileMesh(frame,{x:-32,z:-32,size:64,id:'summit'},8);
+ assert.ok(Math.abs(meshGroundY(mesh,0,0)-atPeak.heightMeters)<1.5,
+   'Summit collision and rendered terrain must agree');
 });

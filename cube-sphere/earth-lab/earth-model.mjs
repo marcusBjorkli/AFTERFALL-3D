@@ -3,7 +3,7 @@
  * This does NOT migrate C.3.7 edits or the active 10.43 km Cube-Sphere planet.
  */
 import {EARTH_SIZE_REFERENCE} from '../planet-scale.mjs';
-import {terrainGeneratorHeight} from './terrain-generator.mjs';
+import {terrainGeneratorHeight,MAX_TERRAIN_ELEVATION_METERS} from './terrain-generator.mjs';
 import {applyErosionHeight} from './erosion-generator.mjs';
 import {mountainReliefSample,MOUNTAIN_MASSIFS,MOUNTAIN_GENERATOR_REV} from './mountain-generator.mjs';
 
@@ -146,7 +146,7 @@ export function terrainSample(dInput){
   const mountains=mountainReliefSample(d);
   const uplift=mountains.totalMeters;
   h+=inland*uplift;
-  h=Math.max(1,Math.min(4700,h));
+  h=Math.max(1,Math.min(MAX_TERRAIN_ELEVATION_METERS,h));
   // Shared physical height for climate, drainage, renderer and collision.
   // Erosion is an explicit pass-through until the flow-guided field is built.
   h=applyErosionHeight(d,terrainGeneratorHeight(d,h));

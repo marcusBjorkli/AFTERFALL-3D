@@ -12,13 +12,13 @@ import {BIOME_GENERATOR_PROFILE,biomeForClimate} from './biome-generator.mjs';
 import {RIVER_GENERATOR_PROFILE,riverGeneratorState} from './river-generator.mjs';
 import {VEGETATION_GENERATOR_PROFILE,vegetationForBiome} from './vegetation-generator.mjs';
 
-export const WORLD_PIPELINE_REV='AF.WORLD.PIPELINE.P1.1';
+export const WORLD_PIPELINE_REV='AF.WORLD.PIPELINE.P1.2';
 export const GENERATOR_ORDER=Object.freeze([
   'TerrainGenerator','ErosionGenerator','RiverGenerator','ClimateGenerator',
   'BiomeGenerator','VegetationGenerator'
 ]);
 export const GENERATOR_STAGES=Object.freeze([
-  {id:'TerrainGenerator',status:'active',output:'Earth-size continent/lowland relief with hierarchical massifs, summits and side chains'},
+  {id:'TerrainGenerator',status:'active',output:'Earth-size continents and branched massifs with Everest-class physical summit (~8849 m)'},
   {id:'ErosionGenerator',status:'contract-only',output:'Hydraulic erosion field pending, height currently passes through'},
   {id:'RiverGenerator',status:'diagnostic',output:'250 m receiver and rainfall-fed H.5.2.2 diagnostic corridors'},
   {id:'ClimateGenerator',status:'active-provisional',output:'H.5 precipitation, temperature and hydrology forcing'},

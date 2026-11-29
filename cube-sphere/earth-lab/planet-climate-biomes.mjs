@@ -4,6 +4,7 @@
  * transfer yet. All terms are SI units except temperatures in Celsius.
  */
 import {R,terrainSample,climateContinentality,createTangentFrame} from './earth-model.mjs';
+import {MAX_TERRAIN_ELEVATION_METERS} from './terrain-generator.mjs';
 
 export const CLIMATE_REVISION='A.3.9.1.3.4.3.B.1.1';
 export const BIOME_REVISION='A.3.9.1.3.4.3.B.2.1';
@@ -262,7 +263,7 @@ export function biomeRGB(climate,{
   }else if(mode==='elevation'){
     if(!t.land)rgb=[.1,.3,.43];
     else{
-      const a=clamp(t.elevationMeters/4700,0,1);
+      const a=clamp(t.elevationMeters/MAX_TERRAIN_ELEVATION_METERS,0,1);
       rgb=[blend(.21,.86,a),blend(.39,.91,a),blend(.19,.95,a)];
     }
   }else rgb=ecotoneRGB(t);

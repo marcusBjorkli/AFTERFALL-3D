@@ -5,6 +5,8 @@
  */
 export const TERRAIN_GENERATOR_REV='AF.TG.P1';
 export const TERRAIN_GENERATOR_SEED=206414;
+// Real Earth-scale vertical relief. This is physical, not globe display scale.
+export const MAX_TERRAIN_ELEVATION_METERS=9000;
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
 const lerp=(a,b,t)=>a+(b-a)*t;
@@ -49,13 +51,14 @@ export function terrainDetailMeters(direction,baseElevationMeters){
 export function terrainGeneratorHeight(direction,baseElevationMeters){
  const offset=terrainDetailMeters(direction,baseElevationMeters);
  if(baseElevationMeters<=0)return baseElevationMeters;
- return Math.max(1,Math.min(4700,baseElevationMeters+offset));
+ return Math.max(1,Math.min(MAX_TERRAIN_ELEVATION_METERS,baseElevationMeters+offset));
 }
 export const TERRAIN_GENERATOR_PROFILE=Object.freeze({
  revision:TERRAIN_GENERATOR_REV,
  seed:TERRAIN_GENERATOR_SEED,
  cubeFaceContinuous:true,
  realRadiusMeters:6371000,
+ maxPhysicalElevationMeters:MAX_TERRAIN_ELEVATION_METERS,
  nearDetailMinWavelengthMeters:700,
  nearDetailMaxWavelengthMeters:20000,
  waterSurfaceGenerated:false,

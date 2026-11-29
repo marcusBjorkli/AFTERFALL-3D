@@ -55,7 +55,7 @@ test('S04: deterministic continents retain sufficient lowland for later biomes',
     const d=directionAt(-85+170*i/499,-180+360*((i*71)%499)/499);
     const t=terrainSample(d);
     assert.ok(Number.isFinite(t.heightMeters));
-    assert.ok(t.heightMeters<=4700);
+    assert.ok(t.heightMeters<=9000);
     if(t.land)assert.ok(t.heightMeters>0);else assert.ok(t.heightMeters<0);
     close(terrainHeight(d),t.heightMeters,1e-9);
   }

@@ -1,13 +1,16 @@
-/* AFTERFALL MountainGenerator P1.1
+/* AFTERFALL MountainGenerator P1.2
  * Real Earth-scale hierarchical geodesic mountain structures:
  * six tectonic-scale main massifs, branching side chains and localized
  * summits / saddles. All displacement is physical SI terrain height.
  * Directions refer to the original 6,371 km sphere, not tile coordinates.
  * No erosion or river cuts are fabricated by this module.
  */
-import {coherentPlanetNoise} from './terrain-generator.mjs';
+import {coherentPlanetNoise,MAX_TERRAIN_ELEVATION_METERS} from './terrain-generator.mjs';
 
-export const MOUNTAIN_GENERATOR_REV='AF.MG.P1.1';
+export const MOUNTAIN_GENERATOR_REV='AF.MG.P1.2';
+// Inspiration, not an exact copy of terrestrial Himalayan geography.
+export const EVEREST_REFERENCE_METERS=8848.86;
+export const MAX_MOUNTAIN_ELEVATION_METERS=MAX_TERRAIN_ELEVATION_METERS;
 const R=6371000;
 const DEG=Math.PI/180;
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
@@ -66,7 +69,7 @@ function main(id,lat,lon,bearing,lengthKm,widthKm,peakMeters,branches){
  * mountain stripes; all coordinates are global and seed-stable.
  */
 export const MOUNTAIN_MASSIFS=Object.freeze([
- main('M0',28,17,26,4400,157,3900,[
+ main('M0',28,17,26,4400,157,7500,[
   [-.60,44,900,82,.48],[-.17,-51,1250,103,.55],[.40,59,760,68,.44]
  ]),
  main('M1',18,45,-42,2900,104,3100,[
@@ -86,12 +89,23 @@ export const MOUNTAIN_MASSIFS=Object.freeze([
  ])
 ]);
 export const MOUNTAIN_SIDE_CHAINS=Object.freeze(MOUNTAIN_MASSIFS.flatMap(p=>p.sides));
+// The highest single summit is localized on the M0 massif. Its broad
+// shoulders come from the massif field; this narrow peak is a continuous
+// geodesic uplift, not a separate mesh or a flat height plateau.
+export const EVEREST_CLASS_SUMMIT=Object.freeze({
+ id:'M0-APEX',parentId:'M0',direction:MOUNTAIN_MASSIFS[0].center,
+ referenceMeters:EVEREST_REFERENCE_METERS,
+ localUpliftMeters:2320,horizontalSigmaMeters:18500
+});
 export const MOUNTAIN_STRUCTURE=Object.freeze({
  revision:MOUNTAIN_GENERATOR_REV,mainMassifs:MOUNTAIN_MASSIFS.length,
  sideChains:MOUNTAIN_SIDE_CHAINS.length,
  physicalElevation:true,geomorphologicalErosion:false,
  nonParallelBranchAxes:true,
- minPeakWidthKm:11
+ minPeakWidthKm:11,
+ highestSummitId:EVEREST_CLASS_SUMMIT.id,
+ heightReferenceMeters:EVEREST_REFERENCE_METERS,
+ maximumPhysicalElevationMeters:MAX_MOUNTAIN_ELEVATION_METERS
 });
 function sampleRidge(d,r){
  // Signed distance along the exact great-circle bearing and across it.
@@ -133,7 +147,15 @@ function localizedSummits(d,m,mainSample){
  const fine=coherentPlanetNoise(d,2200,1600+Number(m.id[1])*41);
  const finer=coherentPlanetNoise(d,6200,1701+Number(m.id[1])*41);
  const ridgeFactor=Math.pow(1-Math.abs(.65*fine+.35*finer),3);
- return mainSample.core*(isolated+155*ridgeFactor);
+ let apex=0;
+ if(m.id===EVEREST_CLASS_SUMMIT.parentId){
+   const c=clamp(dot(d,EVEREST_CLASS_SUMMIT.direction),-1,1);
+   const separation=R*Math.atan2(length(cross(d,EVEREST_CLASS_SUMMIT.direction)),c);
+   const width=EVEREST_CLASS_SUMMIT.horizontalSigmaMeters;
+   apex=EVEREST_CLASS_SUMMIT.localUpliftMeters*Math.exp(-.5*(separation/width)**2)*
+     smooth(mainSample.core/.6);
+ }
+ return mainSample.core*(isolated+155*ridgeFactor)+apex;
 }
 export function mountainReliefSample(direction){
  if(!Array.isArray(direction)||direction.length!==3||
@@ -165,6 +187,7 @@ export function mountainReliefSample(direction){
 export function mountainStructureDiagnostics(){
  return {
   ...MOUNTAIN_STRUCTURE,
+  highestSummit:{...EVEREST_CLASS_SUMMIT},
   massifs:MOUNTAIN_MASSIFS.map(m=>({
    id:m.id,bearingDegrees:m.bearingDegrees,lengthKm:m.lengthMeters/1000,
    halfWidthKm:m.halfWidthMeters/1000,peakPotentialMeters:m.peakMeters,

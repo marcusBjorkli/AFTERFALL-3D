@@ -2,6 +2,7 @@
  * The Earth-sized world remains R=6,371km; exaggeration is strictly
  * visual and limited to the separate 3D globe inspection mesh.
  */
+import {MAX_TERRAIN_ELEVATION_METERS} from './terrain-generator.mjs';
 export const GLOBE_REFERENCE_RADIUS=3;
 export const GLOBE_RELIEF_VISUAL_EXAGGERATION=35;
 export const PHYSICAL_EARTH_RADIUS=6371000;
@@ -12,7 +13,7 @@ export function globeDisplayRadius(heightMeters,{
  if(!Number.isFinite(heightMeters)||!(globeRadius>0)||
     !Number.isFinite(exaggeration)||exaggeration<0||exaggeration>100)
    throw RangeError('Invalid globe height/render factor');
- const elevation=Math.max(-4900,Math.min(4700,heightMeters));
+ const elevation=Math.max(-4900,Math.min(MAX_TERRAIN_ELEVATION_METERS,heightMeters));
  return globeRadius*(1+elevation/PHYSICAL_EARTH_RADIUS*exaggeration);
 }
 export function globeDisplayPoint(direction,heightMeters){

@@ -64,7 +64,7 @@ test('P05: sea level, dry coastal mask and high peaks remain physically bounded'
    directionAt(-18,155),directionAt(0,0)];
  for(const d of dirs){
   const t=terrainSample(d);
-  if(t.land)assert.ok(t.heightMeters>0&&t.heightMeters<=4700);
+  if(t.land)assert.ok(t.heightMeters>0&&t.heightMeters<=9000);
   else assert.ok(t.heightMeters<0);
   assert.equal(applyErosionHeight(d,t.heightMeters),t.heightMeters);
  }
@@ -78,6 +78,9 @@ test('P06: globe radial relief is explicitly VISUAL ONLY and never modifies phys
  assert.ok(visual>globeDisplayRadius(0));
  assert.ok(globeDisplayRadius(-2000)<globeDisplayRadius(0));
  assert.ok(globeDisplayRadius(4700)<3.1);
+ assert.ok(globeDisplayRadius(8848.86)>globeDisplayRadius(4700),
+   'Globe geometry must not truncate Everest-class relief to 4700 m');
+ assert.equal(globeDisplayRadius(9500),globeDisplayRadius(9000));
  assert.throws(()=>globeDisplayRadius(Infinity),RangeError);
  assert.throws(()=>globeDisplayRadius(1200,{exaggeration:-1}),RangeError);
 });
