@@ -20,8 +20,22 @@ const assert=require('node:assert/strict');
     await route.fulfill({status:200,contentType:'application/javascript',body:fs.readFileSync(moduleFile)});
   });
   await page.goto('http://127.0.0.1:8765/cube-sphere/earth-lab/index.html',{waitUntil:'domcontentloaded',timeout:30000});
+  await page.waitForFunction(()=>typeof window.AFTERFALL_LOADING==='object',{timeout:10000});
   await page.waitForFunction(()=>typeof window.AFTERFALL_EARTH_LAB==='object',{timeout:90000});
   await page.waitForFunction(()=>document.querySelector('#enter').disabled===false,{timeout:90000});
+  const loading=await page.evaluate(()=>({
+    state:window.AFTERFALL_LOADING.state(),
+    markedReady:document.querySelector('#start').classList.contains('is-ready'),
+    animation:getComputedStyle(document.querySelector('#bootSpinner')).animationName,
+    percent:document.querySelector('#bootPercent').textContent,
+    visibleError:!document.querySelector('#bootError').hidden
+  }));
+  assert.equal(loading.state.status,'ready');
+  assert.equal(loading.state.percent,100);
+  assert.ok(loading.markedReady);
+  assert.equal(loading.animation,'none');
+  assert.match(loading.percent,/100/);
+  assert.equal(loading.visibleError,false);
   const initial=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.runAudit());
   assert.equal(initial.profile.planet.radiusMeters,6371000);
   assert.equal(initial.profile.seed,206414);
@@ -73,6 +87,28 @@ const assert=require('node:assert/strict');
   const snapshot=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getStreaming());
   assert.ok(snapshot.active>0 && snapshot.fps>0);
   assert.ok(!errors.length,errors.join('\n'));
-  console.log(JSON.stringify({passed:true,profile:initial.profile.planet.id,active:initial.activeTiles,streaming:snapshot},null,2));
+
+  // A missing JS module must stop the spinner and reveal retry/error details,
+  // rather than leaving a permanent animation or fake percentage.
+  const broken=await browser.newPage({viewport:{width:900,height:680}});
+  await broken.route('**/earth-app.mjs',route=>route.abort('failed'));
+  await broken.goto('http://127.0.0.1:8765/cube-sphere/earth-lab/index.html',{waitUntil:'domcontentloaded',timeout:30000});
+  await broken.waitForFunction(()=>window.AFTERFALL_LOADING?.state().status==='failed',{timeout:20000});
+  const failure=await broken.evaluate(()=>({
+    state:window.AFTERFALL_LOADING.state(),
+    text:document.querySelector('#bootText').textContent,
+    animation:getComputedStyle(document.querySelector('#bootSpinner')).animationName,
+    retryVisible:!document.querySelector('#retry').hidden,
+    enterDisabled:document.querySelector('#enter').disabled,
+    error:document.querySelector('#bootError').textContent
+  }));
+  assert.equal(failure.state.status,'failed');
+  assert.equal(failure.animation,'none');
+  assert.ok(failure.retryVisible&&failure.enterDisabled);
+  assert.match(failure.error,/MODULE_IMPORT_FAILED/);
+  await broken.screenshot({path:'diagnostic-output/earth-loading-failed.png'});
+  await broken.close();
+  console.log(JSON.stringify({passed:true,profile:initial.profile.planet.id,active:initial.activeTiles,
+    loading,failedBoot:failure.state,streaming:snapshot},null,2));
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
