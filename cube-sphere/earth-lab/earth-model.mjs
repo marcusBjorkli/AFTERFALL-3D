@@ -120,6 +120,12 @@ function fibonacciDirections(n){
 }
 const CAL=fibonacciDirections(1024).map(rawContinent).sort((a,b)=>a-b);
 const CONTINENT_THRESHOLD=CAL[Math.floor((1-.42)*CAL.length)];
+// Continuous, geometry-invariant coastal proxy for the climate pilot.
+// This does not change land/sea or the terrain generator.
+export function climateContinentality(d){
+  const p=norm(d);
+  return clamp((rawContinent(p)-CONTINENT_THRESHOLD)/.09);
+}
 
 // Tectonic-style uplifts represented by finite geodesic belts.
 // This test approximation is *not* the existing mountain graph transplanted.

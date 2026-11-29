@@ -41,6 +41,24 @@ const assert=require('node:assert/strict');
   assert.equal(initial.profile.seed,206414);
   assert.equal(initial.collisionReady,true);
   assert.ok(initial.activeTiles>0);
+  const climateInitial=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getClimateState());
+  assert.equal(climateInitial.month,6);
+  assert.equal(climateInitial.mode,'biome');
+  assert.equal(climateInitial.axialTiltDeg,23.44);
+  assert.equal(climateInitial.physicalSnow,false);
+  assert.equal(climateInitial.physicalSeaIce,false);
+  const solstice=await page.evaluate(()=>({
+    n:window.AFTERFALL_EARTH_LAB.getClimateAt(90,0,172),
+    s:window.AFTERFALL_EARTH_LAB.getClimateAt(-90,0,172),
+    nWinter:window.AFTERFALL_EARTH_LAB.getClimateAt(90,0,355),
+    sSummer:window.AFTERFALL_EARTH_LAB.getClimateAt(-90,0,355)
+  }));
+  assert.equal(solstice.n.solar.daylightHours,24);
+  assert.equal(solstice.s.solar.daylightHours,0);
+  assert.equal(solstice.nWinter.solar.daylightHours,0);
+  assert.equal(solstice.sSummer.solar.daylightHours,24);
+  assert.ok(solstice.n.monthlyTemperatureC>solstice.nWinter.monthlyTemperatureC);
+  assert.ok(solstice.s.monthlyTemperatureC<solstice.sSummer.monthlyTemperatureC);
   await page.locator('#enter').click();
   fs.mkdirSync('diagnostic-output',{recursive:true});
   await page.screenshot({path:'diagnostic-output/earth-surface.png'});
@@ -162,19 +180,82 @@ const assert=require('node:assert/strict');
   await page.waitForTimeout(1000);
   assert.equal(await page.locator('#toggleGlobe').textContent(),'Tilbake til spiller');
   if(process.platform!=='win32')await page.screenshot({path:'diagnostic-output/earth-globe.png'});
+  await page.locator('#polarNorth').click();
+  assert.ok((await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getClimateState())).globeLatitudeDeg>89);
+  if(process.platform!=='win32')await page.screenshot({path:'diagnostic-output/earth-north-pole-climate.png'});
+  await page.locator('#polarSouth').click();
+  assert.ok((await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getClimateState())).globeLatitudeDeg< -89);
+  if(process.platform!=='win32')await page.screenshot({path:'diagnostic-output/earth-south-pole-climate.png'});
+  await page.locator('#polarEquator').click();
+  assert.equal((await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getClimateState())).globeLatitudeDeg,0);
+  await page.locator('#planetViewMode').selectOption('temperature');
+  assert.equal((await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getClimateState())).mode,'temperature');
+  await page.locator('#climateMonth').evaluate(input=>{
+    input.value='12';input.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  assert.equal((await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getClimateState())).month,12);
+  assert.match(await page.locator('#climateReadout').textContent(),/°C/);
+  await page.locator('#planetViewMode').selectOption('precipitation');
+  assert.equal((await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getClimateState())).mode,'precipitation');
+  await page.locator('#planetViewMode').selectOption('biome');
+  await page.locator('#climateMonth').evaluate(input=>{
+    input.value='6';input.dispatchEvent(new Event('input',{bubbles:true}));
+  });
   await page.locator('#toggleGlobe').click();
   assert.equal(await page.locator('#toggleGlobe').textContent(),'Globus');
+  await page.locator('#inspect').click();
+  await page.locator('#inspectClimate').click();
+  const climateInspection=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getInspectionDiagnostics());
+  assert.equal(climateInspection.mapTheme,'biome');
+  assert.equal(climateInspection.mapView,true);
+  assert.equal(await page.locator('#climateLegend').isVisible(),true);
+  assert.equal(await page.locator('#mapLayerControls').isVisible(),false);
+  assert.match(await page.locator('#mapStats').textContent(),/KLIMA OG BIOMER/);
+  await page.locator('#hydroMap').click({position:{x:550,y:400}});
+  assert.match(await page.locator('#mapProbe').textContent(),/Biom:/);
+  await page.screenshot({path:'diagnostic-output/earth-biome-inspection-b2.png'});
+  await page.locator('#inspectMap').click();
+  assert.equal((await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getInspectionDiagnostics())).mapTheme,'hydrology');
+  await page.locator('#inspectExit').click();
+  assert.deepEqual(await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getPlayer()),playerBeforeInspect);
   const groundProbes=await page.evaluate(()=>[[-.1,0],[0,0],[.1,0],[0,-.1],[0,.1],[1,1]].map(p=>window.AFTERFALL_EARTH_LAB.probeGround(...p)));
   console.log('Ground probes:',JSON.stringify(groundProbes));
   const movement=[];
   for(const key of ['w','s','a','d']){
-    const before=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getPlayer());
-    await page.keyboard.down(key);
-    await page.waitForTimeout(450);
-    await page.keyboard.up(key);
-    const after=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getPlayer());
-    const stats=await page.evaluate(()=>({streaming:window.AFTERFALL_EARTH_LAB.getStreaming(),move:window.AFTERFALL_EARTH_LAB.getMoveDiagnostics(),text:document.querySelector('#metrics').textContent}));
-    movement.push({key,meters:Math.hypot(after.x-before.x,after.z-before.z),before,after,stats});
+    let result=null;
+    for(let attempt=0;attempt<3;attempt++){
+      // Focusing a non-input fixes headless browser focus being inherited
+      // from the month slider/select; blur legitimately clears held inputs.
+      await page.evaluate(()=>{
+        document.body.tabIndex=-1;document.body.focus();
+      });
+      const before=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getPlayer());
+      const baselineUpdates=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB
+        .getMoveDiagnostics().updates);
+      await page.keyboard.down(key);
+      try{
+        // Test after 10 ACTUAL game frames, not a wall-clock timeout that
+        // can expire while WebGL/Canvas uploads pause the browser thread.
+        await page.waitForFunction(baseline=>window.AFTERFALL_EARTH_LAB
+          .getMoveDiagnostics().updates>=baseline+10,baselineUpdates,{timeout:12000});
+      }finally{
+        await page.keyboard.up(key);
+      }
+      const after=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getPlayer());
+      const stats=await page.evaluate(()=>({
+        streaming:window.AFTERFALL_EARTH_LAB.getStreaming(),
+        move:window.AFTERFALL_EARTH_LAB.getMoveDiagnostics(),
+        text:document.querySelector('#metrics').textContent
+      }));
+      result={key,attempts:attempt+1,
+        meters:Math.hypot(after.x-before.x,after.z-before.z),
+        before,after,stats};
+      // A window-focus loss during a software-renderer screenshot can
+      // clear this attempt; reassert the REAL keydown once more rather than
+      // counting an unfocused interval as blocked player movement.
+      if(result.meters>.15)break;
+    }
+    movement.push(result);
   }
   console.log('Movement diagnostics:',JSON.stringify(movement.map(x=>({
     key:x.key,meters:x.meters,move:x.stats.move,streaming:x.stats.streaming

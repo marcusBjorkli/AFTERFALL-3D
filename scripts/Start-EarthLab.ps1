@@ -17,16 +17,17 @@ $RequiredFiles=@(
     'cube-sphere\earth-lab\hydrology-inspector.mjs',
     'cube-sphere\earth-lab\hydrology-analysis-map.mjs',
     'cube-sphere\earth-lab\watershed-supercluster.mjs',
+    'cube-sphere\earth-lab\planet-climate-biomes.mjs',
     'cube-sphere\planet-scale.mjs'
 )
 foreach ($Relative in $RequiredFiles) {
     $Full=Join-Path $Root $Relative
     if (-not (Test-Path -LiteralPath $Full -PathType Leaf)) {
-        throw "MISSING FILE: $Full. From this project folder, run: git pull --ff-only origin feature/global-watershed-connectivity-a3913433i4"
+        throw "MISSING FILE: $Full. From this project folder, run: git pull --ff-only origin feature/climate-biomes-polar-b12"
     }
 }
 if (-not (Test-Path $ServerJs)) {
-    throw "Updated local server missing: $ServerJs. Run git pull --ff-only origin feature/global-watershed-connectivity-a3913433i4"
+    throw "Updated local server missing: $ServerJs. Run git pull --ff-only origin feature/climate-biomes-polar-b12"
 }
 $Node=Get-Command node -ErrorAction SilentlyContinue
 if (-not $Node) { throw 'Node.js is missing. Install the current Node.js LTS and reopen PowerShell.' }
