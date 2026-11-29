@@ -7,7 +7,7 @@ import {
 import {drainageSummary} from './hydrology-model.mjs';
 import {buildCalibratedEarthHydrology,calibratedSummary} from './hydrology-calibration.mjs';
 import {buildRegionalHydrology,summarizeRegionalHydrology} from './regional-hydrology.mjs';
-import {buildCoupledRegionalHydrology,summarizeCoupling} from './coupled-hydrology.mjs';
+import {buildCoupledRegionalHydrology,summarizeCoupling,COUPLING_REV} from './coupled-hydrology.mjs';
 
 const $=id=>document.getElementById(id);
 const boot=window.AFTERFALL_LOADING;
@@ -453,7 +453,7 @@ try{
       }));
       return {x,z,candidates,ground:findGround(x,z),analytic:analyticGround(x,z)};
     },
-    revision:EARTH_LAB_REV,profile,survey,runAudit:()=>({profile:profile(),survey:survey(2048),activeTiles:active.size,collisionReady:!!findGround(player.x,player.z)}),
+    revision:COUPLING_REV,planetFoundationRevision:EARTH_LAB_REV,profile,survey,runAudit:()=>({profile:profile(),survey:survey(2048),activeTiles:active.size,collisionReady:!!findGround(player.x,player.z)}),
     getPlayer:()=>({direction:directionFromTangent(frame,player.x,player.z),x:player.x,z:player.z}),getStreaming:()=>({active:active.size,pending:queue.length,built,disposed,maxBuildMs,fps})
   });
 }catch(e){boot.fail(e,'ENGINE_INITIALIZATION');console.error(e)}
