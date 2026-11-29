@@ -20,7 +20,7 @@
 #climateLegend[hidden]{display:none!important}
 #climateLegend{color:#d9f2e9;font-size:11px;line-height:1.6;margin-top:5px}
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#9eb6c6;color:#f0f7f0;font:13px system-ui,sans-serif;touch-action:none}canvas{display:block;touch-action:none}
-#hud{position:fixed;z-index:8;top:max(10px,env(safe-area-inset-top));left:10px;width:min(400px,calc(100vw - 20px));padding:12px;background:#10231fdc;border:1px solid #668e79;border-radius:12px;line-height:1.5}
+#hud{position:fixed;z-index:8;top:max(10px,env(safe-area-inset-top));left:10px;width:min(400px,calc(100vw - 20px));max-height:calc(100vh - 20px);overflow-y:auto;overscroll-behavior:contain;padding:12px;background:#10231fdc;border:1px solid #668e79;border-radius:12px;line-height:1.5}
 h1{font-size:16px;margin:0 0 3px}small{color:#bfd0c9}p{margin:4px 0}button{padding:7px 10px;margin:4px 3px 0 0;border:1px solid #719889;border-radius:8px;background:#285244;color:white;font:inherit;cursor:pointer}button:focus-visible{outline:2px solid white}
 #metrics,#report{white-space:pre-wrap;font:11px/1.45 ui-monospace,SFMono-Regular,monospace}#metrics{color:#e0eedc;margin-top:8px}#report{max-height:24vh;overflow:auto}#error{color:#ffcbb9}
 #start{position:fixed;z-index:30;inset:0;display:flex;align-items:center;justify-content:center;background:#10231ff0;padding:20px}#start[hidden]{display:none}
@@ -50,6 +50,7 @@ h1{font-size:16px;margin:0 0 3px}small{color:#bfd0c9}p{margin:4px 0}button{paddi
 width:min(330px,calc(100vw - 20px));padding:14px 16px;background:#102720f2;
 border:1px solid #8bc1ae;border-radius:12px;line-height:1.5;box-shadow:0 8px 30px #09151466}
 #inspectionPanel[hidden]{display:none}
+#inspectionPanel{max-height:calc(100vh - 20px);overflow-y:auto;overscroll-behavior:contain}
 #inspectionPanel strong{font-size:15px;display:block;margin-bottom:6px}
 #inspectionPanel small{display:block}
 #inspectionView{margin:8px 0;color:#dff9e3;font:12px/1.5 ui-monospace,monospace;white-space:pre-line}
