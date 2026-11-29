@@ -47,3 +47,12 @@ Dette deles i to uavhengige leveranser, ikke ett universelt "fjellfilter":
 - Dette er en funksjonell utviklingsrekkefølge, ikke en lovnad om dato eller ferdig full verden.
 
 **Konklusjon:** P1.3.1 er først og fremst grafisk sømkontinuitet. Global distribusjon av fysiske fjell- og dalformer er eksplisitt mål for **P1.4**, og fysisk vann-/isformet erosjon kommer i **ErosionGenerator etter P1.4**. P1.3 har allerede global koordinatkontinuitet, men planeten er ennå ikke geomorfologisk ferdig.
+
+## Fullført verifikasjon i publisert ADM (WPF/WebView2)
+
+- P1.3.1 publisert til eksisterende Windows-installasjon og ADM startet på nytt. App-prosess: **responsiv**.
+- Faktisk Windows UI Automation fant **Spillstasjon → Reise → «P1.3 · Reis til fjelldal»**, trykket knappen og kontrollerte ADM-resultatet.
+- ADM viste **«Fjellutsikt lastet – M0»**, **«Fjellrygg: 3 889 moh. · relieff: 1 062 m»**, **«Avstand: 4,5 km · utsiktspunkt: 2 827 moh.»**.
+- ADM viste deretter den nye sømtelemetrien: **«LOD-kanttilpasning: 1 204 celler, 1 280 ekstra punkter; ingen mørke skjørt.»**
+- Versjonskatalogen kjørte **0 feil** og **14 allerede dokumenterte avhengighetsadvarsler**. Full Node-regresjon: **143 av 143 bestått**. .NET-bygg bestått.
+- Testbildene fra P1.3.1 bekrefter vesentlig færre mørke linjer enn P1.3, men dette er ikke en akseptanse av endelig Himalaya-realisme, global daldistribusjon eller iPhone-ytelse.
