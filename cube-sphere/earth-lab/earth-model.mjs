@@ -157,7 +157,12 @@ export function terrainSample(dInput){
     sideChainUpliftMeters:mountains.sideChainMeters,
     summitBoostMeters:mountains.summitMeters,
     tectonicRidgeMeters:mountains.tectonicRidgeMeters,
-    tectonicTroughMeters:mountains.tectonicTroughMeters};
+    tectonicTroughMeters:mountains.tectonicTroughMeters,
+    provinceId:mountains.provinceId,
+    provinceContinentId:mountains.provinceContinentId,
+    provinceUpliftMeters:mountains.provinceUpliftMeters,
+    provinceRidgeMeters:mountains.provinceRidgeMeters,
+    provinceValleyMeters:mountains.provinceValleyMeters};
 }
 export function terrainHeight(d){return terrainSample(d).heightMeters}
 export function chooseSpawn(){

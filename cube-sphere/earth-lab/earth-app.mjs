@@ -24,6 +24,9 @@ import {auditGenerationPipeline,pipelineContractCheck,WORLD_PIPELINE_REV} from '
 import {globeDisplayRadius,GLOBE_RELIEF_VISUAL_EXAGGERATION} from './globe-relief-preview.mjs';
 import {mountainStructureDiagnostics,MOUNTAIN_GENERATOR_REV} from './mountain-generator.mjs';
 import {inspectHighestSummit,selectHighestSummitView,selectRuggedMountainVista,MOUNTAIN_VISUAL_REV} from './mountain-visual-inspection.mjs';
+import {DEFAULT_VERTICAL_FOV_DEGREES,firstPersonVerticalFov,firstPersonCameraMetrics} from './first-person-camera.mjs';
+import {globalReliefDiagnostics,GLOBAL_RELIEF_PROVINCES} from './global-relief-provinces.mjs';
+import {globalProvinceView,GLOBAL_PROVINCE_VIEWS_REV} from './global-province-views.mjs';
 import {TERRAIN_LOD_SEAMS_REV,terrainLodSegments,buildTerrainSeamPlan,stitchTerrainTileBorders} from './terrain-lod-seams.mjs';
 
 const $=id=>document.getElementById(id);
@@ -35,6 +38,7 @@ let renderer,camera,inspectionCamera,scene,globeScene,globeCamera,globeMesh;
 let globeSunLamp,globeAmbient,groundSun,groundAmbient,solarHour=12;
 let sunlightEnabled=true,lastSolarState=null,globeDrag=null;
 let frame,spawn,player,globe=false,globeZoom=9,globeRot=0,globeLat=.24;
+let firstPersonFovDeg=DEFAULT_VERTICAL_FOV_DEGREES;
 let globeSelection=null,globePin=null,globeRaycaster=null,travelLoading=false;
 let travelState={state:'idle',message:'Velg et punkt på globusen',selected:null,progress:null};
 let climateDay=167,planetColorMode='biome',recolorQueue=[];
@@ -203,6 +207,13 @@ function refreshTerrainPalettes(){
     colors.needsUpdate=true;
   }
 }
+function setFirstPersonFovDegrees(value){
+  firstPersonFovDeg=firstPersonVerticalFov(value);
+  if(camera){camera.fov=firstPersonFovDeg;camera.updateProjectionMatrix()}
+  if($('firstPersonFov'))$('firstPersonFov').value=String(firstPersonFovDeg);
+  if($('firstPersonFovValue'))$('firstPersonFovValue').textContent=firstPersonFovDeg.toFixed(0)+'°';
+  return firstPersonCameraMetrics(firstPersonFovDeg,camera?.aspect??innerWidth/innerHeight);
+}
 function updateClimateReadout(){
   if(!frame||!player)return;
   const focusLat=globe?globeLat*180/Math.PI:null;
@@ -316,7 +327,7 @@ function processQueue(){
       travelLoading=false;
       if(mountainViewStatus.state==='loading')
         mountainViewStatus={...mountainViewStatus,state:'arrived',
-          message:'Fjellutsikt lastet – '+mountainViewStatus.massifId};
+          message:'Fjellutsikt lastet – '+(mountainViewStatus.provinceId??mountainViewStatus.massifId)};
       travelState={...travelState,state:'arrived',message:'Spilleren er på valgt posisjon',
         progress:{loaded:completed,total:near.length}};
       notifyTravel('Spiller ankom '+globeSelection?.latitudeDegrees?.toFixed(3)+'° / '+
@@ -632,6 +643,42 @@ function travelToLocalRiverCorridor(){
     note:'Utpekt diagnostisk dreneringslenke, ikke fysisk gravd elv'};
 }
 
+let nextGlobalProvinceIndex=1;
+function travelToNextGlobalProvince(){
+  const view=globalProvinceView(nextGlobalProvinceIndex);
+  if(!view.success){
+    mountainViewStatus={state:'error',message:view.reason,provinceId:view.provinceId};
+    return {success:false,...mountainViewStatus};
+  }
+  const selected=setGlobeSelection(view.direction);
+  if(!selected.valid)return {success:false,reason:selected.reason};
+  const travel=travelToSelectedGlobePoint();
+  if(!travel.success)return travel;
+  nextGlobalProvinceIndex=(nextGlobalProvinceIndex+1)%GLOBAL_RELIEF_PROVINCES.length;
+  player.yaw=view.yaw;
+  player.pitch=view.pitch;
+  mountainViewStatus={
+    state:'loading',provinceId:view.provinceId,continentId:view.continentId,
+    provinceKind:view.provinceKind,
+    viewpointElevationMeters:view.viewpointElevationMeters,
+    ridgeElevationMeters:view.targetElevationMeters,
+    distanceFromRidgeMeters:view.distanceMeters,
+    verticalReliefMeters:view.verticalReliefMeters,
+    viewpointSlope:view.slope,
+    lineOfSightLikely:view.lineOfSightLikely,
+    mountainGeneratorRevision:MOUNTAIN_GENERATOR_REV,
+    message:'Laster global geologisk provins '+view.provinceId+
+      ' ('+view.provinceKind+') · utsikt '+view.viewpointElevationMeters.toFixed(0)+
+      ' m · kjede '+view.targetElevationMeters.toFixed(0)+
+      ' m · avstand '+(view.distanceMeters/1000).toFixed(1)+' km'
+  };
+  if($('mountainInfo')){
+    $('mountainInfo').hidden=false;
+    $('mountainInfo').textContent=mountainViewStatus.message;
+  }
+  notifyTravel(mountainViewStatus.message);
+  return {success:true,...mountainViewStatus};
+}
 function travelToRuggedMountainVista(){
   const view=selectRuggedMountainVista();
   if(!view.success){
@@ -1628,6 +1675,7 @@ function initInput(){
   $('mountainPeakGlobe').onclick=focusHighestSummitOnGlobe;
   $('mountainPeakView').onclick=travelToHighestSummitView;
   $('mountainVista').onclick=travelToRuggedMountainVista;
+  $('globalProvinceNext').onclick=travelToNextGlobalProvince;
   $('globeTravelConfirm').onclick=travelToSelectedGlobePoint;
   $('planetViewMode').onchange=e=>setPlanetColorMode(e.target.value);
   $('climateMonth').oninput=e=>setClimateMonth(e.target.value);
@@ -1643,6 +1691,7 @@ function initInput(){
   setClimateMonth(6);
   setSolarHour(12);
   $('wire').onclick=()=>{wire=!wire;terrainMat.wireframe=wire};
+  $('firstPersonFov').oninput=e=>setFirstPersonFovDegrees(Number(e.target.value));
   $('planetFlow').onclick=togglePlanetFlow;
   $('h52').onclick=requestH52;
   $('h521').onclick=requestH521;
@@ -1822,7 +1871,9 @@ try{
   scene=new THREE.Scene();scene.background=fogColor;scene.fog=new THREE.FogExp2(fogColor,.000070);defaultFog=scene.fog;
   groundAmbient=new THREE.HemisphereLight(0xe4f4ff,0x72805c,2.0);scene.add(groundAmbient);
   groundSun=new THREE.DirectionalLight(0xfff1cc,2.5);groundSun.position.set(-2000,4000,1400);scene.add(groundSun);
-  camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.08,62000);
+  // 75° vertical caused exaggerated wide-angle/fisheye-like perception.
+  // Rectilinear 55° resembles a normal monitor viewing distance better.
+  camera=new THREE.PerspectiveCamera(firstPersonFovDeg,innerWidth/innerHeight,.08,62000);
   inspectionCamera=new THREE.PerspectiveCamera(66,innerWidth/innerHeight,1,50000);
   globeScene=new THREE.Scene();globeScene.background=new THREE.Color(0x06101b);
   globeAmbient=new THREE.AmbientLight(0xffffff,.07);globeScene.add(globeAmbient);
@@ -1842,9 +1893,14 @@ try{
     renderer.setSize(innerWidth,innerHeight);
   });
   window.AFTERFALL_EARTH_LAB=Object.freeze({
+    getFirstPersonCamera:()=>firstPersonCameraMetrics(firstPersonFovDeg,camera.aspect),
+    setFirstPersonFieldOfView:setFirstPersonFovDegrees,
     getPipelineAudit:()=>pipelineAuditResult,
     requestPipelineAudit:runPipelineAudit,
     getMountainStructure:mountainStructureDiagnostics,
+    getGlobalReliefDiagnostics:globalReliefDiagnostics,
+    getGlobalProvinceView:globalProvinceView,
+    travelToNextGlobalProvince,
     getHighestMountainSummit:inspectHighestSummit,
     focusHighestSummitOnGlobe,
     travelToHighestSummitView,

@@ -14,7 +14,7 @@ function massifDirection(x,z){
 }
 test('RV01: P1.3 branch-dependent tectonic relief stays deterministic',()=>{
  assert.equal(RIDGE_VALLEY_REV,'AF.RV.P1.3');
- assert.equal(MOUNTAIN_GENERATOR_REV,'AF.MG.P1.3');
+ assert.equal(MOUNTAIN_GENERATOR_REV,'AF.MG.P1.4');
  const a=ridgeValleyLandforms(m.center,6000);
  assert.deepEqual(a,ridgeValleyLandforms(m.center,6000));
  assert.ok(a.mask>.95);

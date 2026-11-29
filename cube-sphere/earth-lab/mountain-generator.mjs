@@ -1,4 +1,4 @@
-/* AFTERFALL MountainGenerator P1.3
+/* AFTERFALL MountainGenerator P1.4
  * Real Earth-scale hierarchical geodesic mountain structures:
  * six tectonic-scale main massifs, branching side chains and localized
  * summits / saddles. All displacement is physical SI terrain height.
@@ -7,8 +7,9 @@
  */
 import {coherentPlanetNoise,MAX_TERRAIN_ELEVATION_METERS} from './terrain-generator.mjs';
 import {ridgeValleyLandforms,RIDGE_VALLEY_REV} from './ridge-valley-landforms.mjs';
+import {globalReliefSample,globalReliefDiagnostics,GLOBAL_RELIEF_REV,GLOBAL_RELIEF_PROVINCES} from './global-relief-provinces.mjs';
 
-export const MOUNTAIN_GENERATOR_REV='AF.MG.P1.3';
+export const MOUNTAIN_GENERATOR_REV='AF.MG.P1.4';
 // Inspiration, not an exact copy of terrestrial Himalayan geography.
 export const EVEREST_REFERENCE_METERS=8848.86;
 export const MAX_MOUNTAIN_ELEVATION_METERS=MAX_TERRAIN_ELEVATION_METERS;
@@ -103,6 +104,9 @@ export const MOUNTAIN_STRUCTURE=Object.freeze({
  sideChains:MOUNTAIN_SIDE_CHAINS.length,
  physicalElevation:true,geomorphologicalErosion:false,
  ridgeValleyRevision:RIDGE_VALLEY_REV,
+ globalReliefRevision:GLOBAL_RELIEF_REV,
+ regionalGeologicalProvinces:GLOBAL_RELIEF_PROVINCES.length,
+ continentalReliefDistribution:true,
  tectonicRidgesAndTroughs:true,
  nonParallelBranchAxes:true,
  minPeakWidthKm:11,
@@ -184,18 +188,28 @@ export function mountainReliefSample(direction){
  // intersections. Summits are only additive on established primary crests.
  const baseMeters=Math.max(primary+summits,secondary);
  const landforms=ridgeValleyLandforms(d,baseMeters);
- const totalMeters=Math.max(0,baseMeters+landforms.meters);
- const dominantStructure=primary+summits>=secondary?mainId:sideId;
+ const mountainMeters=Math.max(0,baseMeters+landforms.meters);
+ const provinces=globalReliefSample(d);
+ // Landfall and sea mask are handled centrally by earth-model; the same
+ // physical elevation is consumed by rendering, collision and hydrology.
+ const totalMeters=Math.max(mountainMeters,provinces.upliftMeters);
+ const dominantStructure=provinces.upliftMeters>mountainMeters?
+   provinces.id:(primary+summits>=secondary?mainId:sideId);
  return {totalMeters,primaryMeters:primary,sideChainMeters:secondary,
    summitMeters:summits,dominantStructure,
    tectonicRidgeMeters:landforms.ridgeMeters,
    tectonicTroughMeters:landforms.troughMeters,
-   ruggednessMask:landforms.mask};
+   ruggednessMask:landforms.mask,
+   provinceId:provinces.id,provinceContinentId:provinces.continentId,
+   provinceUpliftMeters:provinces.upliftMeters,
+   provinceRidgeMeters:provinces.ridgeMeters,
+   provinceValleyMeters:provinces.valleyMeters};
 }
 export function mountainStructureDiagnostics(){
  return {
   ...MOUNTAIN_STRUCTURE,
   highestSummit:{...EVEREST_CLASS_SUMMIT},
+  globalRelief:globalReliefDiagnostics(),
   massifs:MOUNTAIN_MASSIFS.map(m=>({
    id:m.id,bearingDegrees:m.bearingDegrees,lengthKm:m.lengthMeters/1000,
    halfWidthKm:m.halfWidthMeters/1000,peakPotentialMeters:m.peakMeters,
