@@ -6,7 +6,7 @@
 export const HYDRO_MAP_REV='A.3.9.1.3.4.3.I2';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export const DEFAULT_MAP_LAYERS=Object.freeze({
-  topography:true,contours:true,basins:false,rivers:true,
+  topography:true,contours:true,basins:false,accumulation:true,rivers:true,
   directions:true,runoff:true,seams:true,lakes:true
 });
 
@@ -75,14 +75,21 @@ export function buildHydrologyAnalysisMap(model,{contourIntervalMeters=null}={})
     maxPath=Math.max(maxPath,path.length);
   }
   const terminalIds=[...new Set(outlets)].sort((a,b)=>a-b);
+  const mapInteriorLimit=half-Math.min(2000,span*.125);
+  const contributingAreaKm2=model.landAreaM2.map(v=>v/1e6);
+  const maxInteriorContributingAreaKm2=Math.max(0,...model.nodes
+    .filter(n=>Math.abs(n.local.x)<=mapInteriorLimit&&Math.abs(n.local.z)<=mapInteriorLimit)
+    .map(n=>contributingAreaKm2[n.id]));
   const minMax={minElevationMeters:minHeight,maxElevationMeters:maxHeight,reliefMeters,
     contourIntervalMeters:interval,contourSegments:contourSegments.length,
     cellMeters,gridNodes:model.nodes.length,spanMeters:span,
     mappedReaches:model.riverEdges.length,basins:terminalIds.length,
+    maxInteriorContributingAreaKm2,
+    openBoundaryOutlets:model.summary.openBoundaryOutlets,
     maxReceiverPathNodes:maxPath,physicalWaterMeshes:false,
     visualHeightNormalization:true};
   return {revision:HYDRO_MAP_REV,side,cells,cellMeters,span,half,
-    heights,outlets,terminalIds,contourSegments,summary:minMax,
+    heights,outlets,terminalIds,contourSegments,contributingAreaKm2,summary:minMax,
     riverEdges:model.riverEdges,lakeCandidates:model.lakeBasins,
     downstream:model.downstream,nodes:model.nodes};
 }
@@ -134,6 +141,16 @@ export function renderHydrologyAnalysisMap(ctx,width,height,map,view={},layers=D
       const k=map.terminalIds.indexOf(map.outlets[a]);
       ctx.fillStyle=['#eaa8a328','#93c6e52c','#eccb8c24','#c3a8ea2b'][k%4];
       ctx.fillRect(p.x,p.y,w,w);
+    }
+    if(layers.accumulation){
+      // Log-scaled contributing area makes weak sheet runoff legible without
+      // drawing an unverified river or claiming water discharge.
+      const area=map.contributingAreaKm2[a];
+      if(area>=.25){
+        const alpha=clamp(Math.log1p(area)/Math.log1p(6)*.65,.08,.68);
+        ctx.fillStyle='rgba(25,140,218,'+alpha.toFixed(3)+')';
+        ctx.fillRect(p.x,p.y,w,w);
+      }
     }
   }
   if(layers.contours){

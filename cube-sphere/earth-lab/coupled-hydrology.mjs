@@ -112,6 +112,7 @@ export function buildCoupledRegionalHydrology(globalModel,{
   mainstemCells=95,
   lakeMinDepthMeters=2,
   outletPolicy='global-guided',
+  routingMode='priority-tree',
   heightAt=(dir)=>terrainHeight(dir)
 }={}){
   if(!globalModel?.graph?.nodes||!globalModel?.drainage?.downstream)
@@ -127,8 +128,10 @@ export function buildCoupledRegionalHydrology(globalModel,{
   validInt(minStreamLandCells,'minStreamLandCells',2,100000);
   validInt(tributaryCells,'tributaryCells',minStreamLandCells+1,100000);
   validInt(mainstemCells,'mainstemCells',tributaryCells+1,100000);
-  if(!['global-guided','topography-first'].includes(outletPolicy))
+  if(!['global-guided','topography-first','open-boundary'].includes(outletPolicy))
     throw RangeError('Invalid outletPolicy');
+  if(!['priority-tree','steepest-filled'].includes(routingMode))
+    throw RangeError('Invalid routingMode');
   if(typeof heightAt!=='function')throw TypeError('heightAt must be a function');
   const cellsPerRegion=regionSizeMeters/cellMeters;
   if(!Number.isInteger(cellsPerRegion)||cellsPerRegion<4||cellsPerRegion>64||
@@ -189,7 +192,7 @@ export function buildCoupledRegionalHydrology(globalModel,{
   // A continental receiver sampled 313km away must not force an 8km patch
   // to drain uphill against its own topographic boundary. Preserve the
   // legacy guided policy for regression comparisons; I2 opts into local data.
-  const outletSide=outletPolicy==='topography-first'?
+  const outletSide=outletPolicy!=='global-guided'?
     localLowestBoundarySide:(preferredSide??localLowestBoundarySide);
 
   // At most three well-separated exterior ports on the preferred side.
@@ -201,6 +204,14 @@ export function buildCoupledRegionalHydrology(globalModel,{
     if(ports.every(other=>Math.abs(p.col-other.col)+Math.abs(p.row-other.row)>=
       Math.max(2,Math.floor(divisions/6))))ports.push(p);
     if(ports.length>=3)break;
+  }
+  // I3: a local raster has no authoritative external river inlets. Treat
+  // ALL of its exterior as an OPEN boundary, not a constructed three-port
+  // river guide pinned to the right or bottom edge of the screenshot.
+  // This exposes unconstrained runoff instead of inventing channels at corners.
+  if(outletPolicy==='open-boundary'){
+    ports.length=0;
+    for(const node of nodes)if(node.boundary)ports.push(node);
   }
   if(!ports.length)throw Error('No external outlet port');
   const spill=new Float64Array(count).fill(Infinity),
@@ -225,6 +236,33 @@ export function buildCoupledRegionalHydrology(globalModel,{
     }
   }
   if(order.length!==count)throw Error('Coupled regional graph disconnected');
+  if(routingMode==='steepest-filled'){
+    // Priority flood only computes the depression-filled spill surface.
+    // Route each interior sample by maximum descending *slope* (distance
+    // adjusted D8). The earlier priority-tree parent is an acyclic fallback
+    // in synthetic flats and pits. Do not trace rivers along the boundaries.
+    const priorityParent=downstream.slice();
+    for(const v of nodes){
+      if(seedIds.has(v.id))continue;
+      let best=-1,bestSlope=-Infinity;
+      for(const candidate of v.neighbors){
+        const drop=spill[v.id]-spill[candidate];
+        if(drop<=0)continue; // strict potential => zero directed cycles
+        const a=nodes[candidate];
+        const distance=cellMeters*Math.hypot(v.col-a.col,v.row-a.row);
+        const slope=drop/distance;
+        if(slope>bestSlope+1e-12||
+           (Math.abs(slope-bestSlope)<=1e-12&&(best<0||candidate<best))){
+          best=candidate;bestSlope=slope;
+        }
+      }
+      downstream[v.id]=best>=0?best:priorityParent[v.id];
+      if(downstream[v.id]<0||spill[downstream[v.id]]>=spill[v.id])
+        throw Error('Steepest receiver must descend filled topography');
+    }
+    // Accumulation must be topologically ordered after replacing the parents.
+    order.sort((a,b)=>spill[a]-spill[b]||a-b);
+  }
   const landCells=new Uint32Array(count),landAreaM2=new Float64Array(count);
   for(const v of nodes){
     if(v.elevation>0){landCells[v.id]=1;landAreaM2[v.id]=v.areaM2}
@@ -330,7 +368,11 @@ export function buildCoupledRegionalHydrology(globalModel,{
     globalCatchment,
     globalParentGridKm:graph.nominalCellMeters/1000,
     globalOutletGuidance:preferredSide,
-    localLowestBoundarySide,outletSide,outletPolicy,
+    localLowestBoundarySide,outletSide,outletPolicy,routingMode,
+    openBoundaryOutlets:outletPolicy==='open-boundary',
+    boundaryCondition:outletPolicy==='open-boundary'?
+      'every exterior sample open; external inflows unknown':
+      'three constrained outlets; external inflows unknown',
     globalGuidanceIsAdvisory:true,
     regionsPerSide,regions:patches.length,
     regionSizeMeters,cellMeters,sharedGridNodes:count,
