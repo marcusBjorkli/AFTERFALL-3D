@@ -17,7 +17,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   await page.locator('#enter').click();
   await page.locator('#pipelineAudit').click();
   const audit=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getPipelineAudit());
-  assert.equal(audit.revision,'AF.WORLD.PIPELINE.P1');
+  assert.equal(audit.revision,'AF.WORLD.PIPELINE.P1.1');
   assert.equal(audit.stageOrder.length,6);
   assert.ok(audit.terrain.elevationRangeMeters>4);
   assert.equal(audit.erosion.incisionImplemented,false);

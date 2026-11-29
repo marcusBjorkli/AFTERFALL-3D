@@ -5,6 +5,7 @@
 import {EARTH_SIZE_REFERENCE} from '../planet-scale.mjs';
 import {terrainGeneratorHeight} from './terrain-generator.mjs';
 import {applyErosionHeight} from './erosion-generator.mjs';
+import {mountainReliefSample,MOUNTAIN_MASSIFS,MOUNTAIN_GENERATOR_REV} from './mountain-generator.mjs';
 
 export const EARTH_LAB_REV = 'E.4A.3.2.2A.3.9.1.3.4.2';
 export const EARTH_SEED = 206414;
@@ -129,18 +130,9 @@ export function climateContinentality(d){
   return clamp((rawContinent(p)-CONTINENT_THRESHOLD)/.09);
 }
 
-// Tectonic-style uplifts represented by finite geodesic belts.
-// This test approximation is *not* the existing mountain graph transplanted.
-function ridge(centerLat,centerLon,bearingDeg,lengthKm,coreKm,amplitudeMeters){
-  const center=directionAt(centerLat,centerLon),frame=createTangentFrame(center),a=bearingDeg*DEG;
-  const tangent=norm(add(mul(frame.east,Math.sin(a)),mul(frame.north,Math.cos(a))));
-  return {center,tangent,normal:cross(center,tangent),halfLengthMeters:lengthKm*500,coreMeters:coreKm*1000,heightMeters:amplitudeMeters};
-}
-const RIDGES=Object.freeze([
-  ridge(28,17,26,4400,175,3900), ridge(18,45,-42,2900,110,3100),
-  ridge(-21,158,65,3900,145,3700), ridge(-8,132,-30,2250,130,2800),
-  ridge(38,-108,-17,4100,170,4300), ridge(44,-77,52,3000,120,3150)
-]);
+// Six globally anchored massif families, with divergent side ranges and
+// true local summit geometry, are now implemented in mountain-generator.mjs.
+// All height consumers sample this identical function (not a visual mesh).
 
 export function terrainSample(dInput){
   const d=norm(dInput),raw=rawContinent(d)-CONTINENT_THRESHOLD;
@@ -151,26 +143,31 @@ export function terrainSample(dInput){
   const inland=smooth(raw/.045);
   const low=140+155*noise(d,44,403)+54*noise(d,155,404);
   let h=1+inland*Math.max(18,low);
-  let uplift=0;
-  for(const c of RIDGES){
-    const along=R*Math.atan2(dot(d,c.tangent),dot(d,c.center));
-    const across=R*Math.asin(clamp(dot(d,c.normal),-1,1));
-    const warped=across+38000*noise(d,110,405);
-    const longitudinal=smooth((c.halfLengthMeters-Math.abs(along))/300000);
-    const ridgeCore=Math.exp(-.5*(warped/c.coreMeters)**2)*longitudinal;
-    const structured=clamp(.78+.3*noise(d,255,406)+.18*noise(d,690,407),.45,1.25);
-    uplift=Math.max(uplift,c.heightMeters*ridgeCore*structured);
-  }
+  const mountains=mountainReliefSample(d);
+  const uplift=mountains.totalMeters;
   h+=inland*uplift;
   h=Math.max(1,Math.min(4700,h));
   // Shared physical height for climate, drainage, renderer and collision.
   // Erosion is an explicit pass-through until the flow-guided field is built.
   h=applyErosionHeight(d,terrainGeneratorHeight(d,h));
   const relief=h>=1800?'high-mountain':h>=850?'highland':h>=420?'hills':'lowland';
-  return {heightMeters:h,land:true,relief,mountainUpliftMeters:uplift};
+  return {heightMeters:h,land:true,relief,mountainUpliftMeters:uplift,
+    mountainStructure:mountains.dominantStructure,
+    mainMassifUpliftMeters:mountains.primaryMeters,
+    sideChainUpliftMeters:mountains.sideChainMeters,
+    summitBoostMeters:mountains.summitMeters};
 }
 export function terrainHeight(d){return terrainSample(d).heightMeters}
 export function chooseSpawn(){
+  // Preserve the safe P1 starting geography unless terrain genuinely
+  // makes it unsafe; mountain refinement must not silently relocate users.
+  const previousDirection=[.6616671871303538,.5677777777777777,.4897192343953154];
+  const previous=terrainSample(previousDirection),pf=createTangentFrame(previousDirection);
+  const previousSlope=Math.max(
+    Math.abs(terrainHeight(directionFromTangent(pf,250,0))-previous.heightMeters),
+    Math.abs(terrainHeight(directionFromTangent(pf,0,250))-previous.heightMeters))/250;
+  if(previous.land&&previous.heightMeters>=45&&previous.heightMeters<=650&&previousSlope<.22)
+    return {direction:previousDirection,heightMeters:previous.heightMeters,slope:previousSlope};
   let best=null,bestScore=Infinity;
   for(const d of fibonacciDirections(900)){
     const sample=terrainSample(d),lat=Math.asin(d[1])/DEG;
@@ -251,7 +248,8 @@ export function meshGroundY(mesh,x,z){
 }
 export function profile(){
   return {revision:EARTH_LAB_REV,seed:EARTH_SEED,planet:EARTH_SIZE_REFERENCE,
-    activeLivePlanetUnchanged:true,continentCount:CONTINENTS.length,mountainBelts:RIDGES.length,
+    activeLivePlanetUnchanged:true,continentCount:CONTINENTS.length,
+    mountainBelts:MOUNTAIN_MASSIFS.length,mountainGeneratorRevision:MOUNTAIN_GENERATOR_REV,
     chunkMeters:CHUNK_METERS,localEditTargetMeters:EDIT_TARGET_METERS,
     localCapRadiusMeters:16384,seaLevelMeters:SEA_LEVEL,continentThreshold:CONTINENT_THRESHOLD,
     status:'isolated prototype, not migrated to live world'};

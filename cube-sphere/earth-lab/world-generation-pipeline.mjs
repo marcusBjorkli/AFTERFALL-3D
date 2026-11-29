@@ -4,6 +4,7 @@
  * Preview and physics read the SAME earth-model terrainSample source.
  */
 import {TERRAIN_GENERATOR_PROFILE} from './terrain-generator.mjs';
+import {mountainStructureDiagnostics,MOUNTAIN_GENERATOR_REV} from './mountain-generator.mjs';
 import {EROSION_GENERATOR_PROFILE} from './erosion-generator.mjs';
 import {chooseSpawn,createTangentFrame,directionFromTangent,terrainSample,EARTH_SEED,R} from './earth-model.mjs';
 import {CLIMATE_GENERATOR_PROFILE,climateForTerrain} from './climate-generator.mjs';
@@ -11,13 +12,13 @@ import {BIOME_GENERATOR_PROFILE,biomeForClimate} from './biome-generator.mjs';
 import {RIVER_GENERATOR_PROFILE,riverGeneratorState} from './river-generator.mjs';
 import {VEGETATION_GENERATOR_PROFILE,vegetationForBiome} from './vegetation-generator.mjs';
 
-export const WORLD_PIPELINE_REV='AF.WORLD.PIPELINE.P1';
+export const WORLD_PIPELINE_REV='AF.WORLD.PIPELINE.P1.1';
 export const GENERATOR_ORDER=Object.freeze([
   'TerrainGenerator','ErosionGenerator','RiverGenerator','ClimateGenerator',
   'BiomeGenerator','VegetationGenerator'
 ]);
 export const GENERATOR_STAGES=Object.freeze([
-  {id:'TerrainGenerator',status:'active',output:'Physical world elevation on Earth-size Cube-Sphere'},
+  {id:'TerrainGenerator',status:'active',output:'Earth-size continent/lowland relief with hierarchical massifs, summits and side chains'},
   {id:'ErosionGenerator',status:'contract-only',output:'Hydraulic erosion field pending, height currently passes through'},
   {id:'RiverGenerator',status:'diagnostic',output:'250 m receiver and rainfall-fed H.5.2.2 diagnostic corridors'},
   {id:'ClimateGenerator',status:'active-provisional',output:'H.5 precipitation, temperature and hydrology forcing'},
@@ -78,7 +79,10 @@ export function auditGenerationPipeline({
     meanAbsoluteSlope:totalSlope/Math.max(1,slopeCount),
     maximumAbsoluteSlope:maxSlope,landSamples:land,oceanSamples:ocean,
     vertexHeightsAreCollisionHeights:true,
-    continuousAcrossCubeFaces:TERRAIN_GENERATOR_PROFILE.cubeFaceContinuous},
+    continuousAcrossCubeFaces:TERRAIN_GENERATOR_PROFILE.cubeFaceContinuous,
+    mountainGeneratorRevision:MOUNTAIN_GENERATOR_REV,
+    currentMountainStructure:center.mountainStructure??null},
+  mountains:mountainStructureDiagnostics(),
   erosion:{...EROSION_GENERATOR_PROFILE},
   river:{...rivers,revision:RIVER_GENERATOR_PROFILE.revision,
     activated:Boolean(hydrologySummary),

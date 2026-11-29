@@ -22,6 +22,7 @@ import {LOCAL_RIVER_REV} from './local-river-corridors-h522.mjs';
 import {pickGlobeTravelDestination,clickVsDrag} from './globe-travel.mjs';
 import {auditGenerationPipeline,pipelineContractCheck,WORLD_PIPELINE_REV} from './world-generation-pipeline.mjs';
 import {globeDisplayRadius,GLOBE_RELIEF_VISUAL_EXAGGERATION} from './globe-relief-preview.mjs';
+import {mountainStructureDiagnostics,MOUNTAIN_GENERATOR_REV} from './mountain-generator.mjs';
 
 const $=id=>document.getElementById(id);
 const boot=window.AFTERFALL_LOADING;
@@ -47,6 +48,7 @@ let h521Worker=null,h521Result=null,h521Anchor=null,h521ReferenceMode=false;
 let h522Worker=null,h522Result=null,h522Anchor=null,h522Overlay=null,h522Shown=false;
 let h522Status={state:'idle',stage:'Ikke startet',error:null};
 let pipelineAuditResult=null;
+let mountainViewIndex=0,mountainViewStatus={state:'idle',message:'Velg fjellmassiv'};
 let h521Status={state:'idle',stage:'Ikke startet',error:null};
 let h52Status={state:'idle',stage:'Ikke startet',error:null};
 let coupled=null,coupledOverlay=null,coupledShown=false,guideStats=null,guideBuildMs=0;
@@ -287,6 +289,9 @@ function processQueue(){
       progress:{loaded:completed,total:near.length}};
     if(near.length&&completed===near.length&&findGround(player.x,player.z)){
       travelLoading=false;
+      if(mountainViewStatus.state==='loading')
+        mountainViewStatus={...mountainViewStatus,state:'arrived',
+          message:'Fjellutsikt lastet – '+mountainViewStatus.massifId};
       travelState={...travelState,state:'arrived',message:'Spilleren er på valgt posisjon',
         progress:{loaded:completed,total:near.length}};
       notifyTravel('Spiller ankom '+globeSelection?.latitudeDegrees?.toFixed(3)+'° / '+
@@ -595,6 +600,67 @@ function travelToLocalRiverCorridor(){
   return {...travel,selectedRiverFromNode:best.segment.from,
     monthlyDischargeM3s:best.segment.dischargeM3s,distanceMeters:bestDistance,
     note:'Utpekt diagnostisk dreneringslenke, ikke fysisk gravd elv'};
+}
+
+function travelToNextMountainView(){
+  const structures=mountainStructureDiagnostics();
+  const massif=structures.massifs[mountainViewIndex%structures.massifs.length];
+  mountainViewIndex++;
+  // Seek a moderately sloped viewpoint in the same real terrain field,
+  // avoiding artificial flat platforms and unsafe ocean destinations.
+  const base=createTangentFrame(massif.direction);
+  let best=null,score=Infinity;
+  for(const radius of [85000,125000,175000]){
+    for(let i=0;i<12;i++){
+      const theta=i*Math.PI*2/12;
+      const x=Math.cos(theta)*radius,z=Math.sin(theta)*radius;
+      const dir=directionFromTangent(base,x,z);
+      const terrain=terrainSample(dir);
+      if(!terrain.land||terrain.heightMeters<50||terrain.heightMeters>3400)continue;
+      const local=createTangentFrame(dir);
+      const east=terrainHeight(directionFromTangent(local,250,0));
+      const north=terrainHeight(directionFromTangent(local,0,250));
+      const slope=Math.max(Math.abs(east-terrain.heightMeters),
+        Math.abs(north-terrain.heightMeters))/250;
+      if(slope>.28)continue;
+      const candidateScore=slope*3+Math.abs(terrain.heightMeters-1300)/3800+
+        radius/950000;
+      if(candidateScore<score){
+        score=candidateScore;
+        best={direction:dir,elevationMeters:terrain.heightMeters,
+          distanceFromMassifMeters:radius,slope};
+      }
+    }
+  }
+  if(!best){
+    mountainViewStatus={state:'error',message:'Ingen egnet landbasert utsikt funnet ved '+massif.id};
+    return {success:false,...mountainViewStatus};
+  }
+  const selected=setGlobeSelection(best.direction);
+  if(!selected.valid)return {success:false,reason:selected.reason};
+  const travel=travelToSelectedGlobePoint();
+  if(!travel.success)return travel;
+  // Aim the real first-person camera toward the physical mountain core.
+  const e=massif.direction.reduce((s,v,i)=>s+v*frame.east[i],0);
+  const n=massif.direction.reduce((s,v,i)=>s+v*frame.north[i],0);
+  player.yaw=Math.atan2(e,n);
+  player.pitch=.12;
+  mountainViewStatus={
+    state:'loading',massifId:massif.id,
+    sideChains:massif.sideChains.length,
+    mountainGeneratorRevision:MOUNTAIN_GENERATOR_REV,
+    viewpointElevationMeters:best.elevationMeters,
+    distanceFromMassifMeters:best.distanceFromMassifMeters,
+    message:'Laster utsikt over '+massif.id+
+      ' · '+massif.sideChains.length+' sidekjeder · kote '+
+      best.elevationMeters.toFixed(0)+' m'
+  };
+  if($('mountainInfo')){
+    $('mountainInfo').hidden=false;
+    $('mountainInfo').textContent=mountainViewStatus.message;
+  }
+  notifyTravel(mountainViewStatus.message);
+  return {success:true,...mountainViewStatus};
 }
 
 function runPipelineAudit(){
@@ -1434,6 +1500,7 @@ function initInput(){
   for(const event of ['pointerup','pointercancel','lostpointercapture'])$('run').addEventListener(event,()=>runTouch=false);
   $('toggleGlobe').onclick=()=>setGlobe(!globe);
   $('pipelineAudit').onclick=runPipelineAudit;
+  $('mountainNext').onclick=travelToNextMountainView;
   $('globeTravelConfirm').onclick=travelToSelectedGlobePoint;
   $('planetViewMode').onchange=e=>setPlanetColorMode(e.target.value);
   $('climateMonth').oninput=e=>setClimateMonth(e.target.value);
@@ -1650,6 +1717,9 @@ try{
   window.AFTERFALL_EARTH_LAB=Object.freeze({
     getPipelineAudit:()=>pipelineAuditResult,
     requestPipelineAudit:runPipelineAudit,
+    getMountainStructure:mountainStructureDiagnostics,
+    travelToNextMountainView,
+    getMountainViewStatus:()=>({...mountainViewStatus}),
     getGlobeReliefPreview:()=>{
       const pos=globeMesh?.geometry?.getAttribute('position');
       let minimumRadius=Infinity,maximumRadius=-Infinity;
