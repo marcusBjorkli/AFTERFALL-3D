@@ -34,6 +34,11 @@ import {terrainVisibilitySettings} from './terrain-horizon-visibility-p154a.mjs'
 import {DISTANT_MOUNTAIN_LOD_REV,DISTANT_MOUNTAIN_LOD_CONFIG,
   selectDistantMountainLandmarks,buildDistantMountainPatch}
  from './distant-mountain-lod-p154b.mjs';
+import {OCEAN_SURFACE_REV,OCEAN_SURFACE_CONFIG,
+  selectOceanTiles,buildOceanTileGeometry}
+ from './global-ocean-surface-p154c.mjs';
+import {COASTAL_TRAVEL_REV,chooseCoastalLanding}
+ from './coastal-travel-p154c.mjs';
 import {auditTerrainPerspective,auditGlobalPerspectiveCoverage,P154A_REFERENCE_SITES}
  from './terrain-perspective-audit-p154a.mjs';
 import {auditGlobalTerrainCoverage} from './global-terrain-coverage-p154.mjs';
@@ -60,6 +65,20 @@ let terrainSeamPlans=new Map(),terrainSegmentMap=new Map(),lastTerrainTileSignat
 const distantMountainMeshes=new Map();
 let distantMountainQueue=[],distantMountainWanted=new Set(),distantMountainBuilds=0;
 let lastDistantMountainBuild=0,lastDistantMountainPlan=0;
+const oceanMeshes=new Map();let oceanQueue=[],oceanWanted=new Set();
+let oceanSurvey=null,oceanBuilt=0,oceanTriangles=0,lastOceanBuild=0;
+let oceanShader=null,coastalTravelStatus=null;
+const oceanMaterial=new THREE.MeshStandardMaterial({color:0x267b9d,roughness:.31,
+ metalness:.04,side:THREE.DoubleSide,transparent:true,opacity:.94,depthWrite:true,
+ emissive:0x092532,emissiveIntensity:.12});
+oceanMaterial.onBeforeCompile=shader=>{
+  // Zero-mean cosmetic waves: base physical surface remains precisely 0m.
+  shader.uniforms.uOceanTime={value:0};
+  shader.vertexShader='uniform float uOceanTime;\n'+shader.vertexShader.replace(
+    '#include <begin_vertex>',
+    '#include <begin_vertex>\n transformed.y += 0.12 * sin(position.x * 0.003 + uOceanTime*0.65) * cos(position.z * 0.0027 + uOceanTime*0.42);');
+  oceanShader=shader;
+};
 const terrainCliffMetrics=new Map();
 let built=0,disposed=0,maxBuildMs=0,pendingCollision=0,bootReady=false,diagnostic=null;
 const moveDebug={keydown:0,updates:0,blockedSlope:0,blockedUnloaded:0,lastIncline:null,lastInput:null};
@@ -388,8 +407,51 @@ function processDistantMountainQueue(){
   distantMountainBuilds++;
   lastDistantMountainBuild=performance.now();
 }
+function clearOceanTiles(){
+  for(const mesh of oceanMeshes.values()){
+    scene?.remove(mesh);mesh.geometry.dispose();
+  }
+  oceanMeshes.clear();oceanWanted.clear();oceanQueue=[];
+  oceanSurvey=null;oceanTriangles=0;
+}
+function planOceanTiles(){
+  if(!frame||!player||inspector.active)return;
+  const dir=directionFromTangent(frame,player.x,player.z);
+  const h=terrainHeight(dir);
+  const touch=window.matchMedia?.('(pointer: coarse)')?.matches??false;
+  const selected=selectOceanTiles(frame,h+1.72,{touch});
+  oceanSurvey=selected.survey;
+  const next=new Set(selected.tiles.map(t=>t.id));oceanWanted=next;
+  for(const [id,mesh] of oceanMeshes){
+    if(next.has(id))continue;
+    oceanTriangles-=mesh.userData.wetTriangles;
+    scene.remove(mesh);mesh.geometry.dispose();oceanMeshes.delete(id);
+  }
+  oceanQueue=selected.tiles.filter(t=>!oceanMeshes.has(t.id));
+}
+function processOceanQueue(){
+  if(!bootReady||travelLoading||globe||inspector.active||!oceanQueue.length||
+    performance.now()-lastOceanBuild<115)return;
+  const tile=oceanQueue.shift();
+  if(!oceanWanted.has(tile.id)||oceanMeshes.has(tile.id))return;
+  const g=buildOceanTileGeometry(frame,tile);
+  if(g.wetTriangleCount>0){
+    const geom=new THREE.BufferGeometry();
+    geom.setAttribute('position',new THREE.BufferAttribute(g.positions,3));
+    geom.setIndex(new THREE.BufferAttribute(g.indices,1));
+    geom.computeVertexNormals();
+    const mesh=new THREE.Mesh(geom,oceanMaterial);
+    mesh.userData={wetTriangles:g.wetTriangleCount,
+      coastlineClippedTriangles:g.shorelineClippedTriangleCount};
+    mesh.frustumCulled=true;
+    scene.add(mesh);oceanMeshes.set(tile.id,mesh);
+    oceanTriangles+=g.wetTriangleCount;oceanBuilt++;
+  }
+  lastOceanBuild=performance.now();
+}
 function clearTiles(){
   clearDistantMountainTiles();
+  clearOceanTiles();
   for(const {mesh} of active.values()){scene.remove(mesh);mesh.geometry.dispose();disposed++}
   active.clear();queue=[];wanted.clear();
   terrainSeamPlans.clear();terrainSegmentMap.clear();terrainCliffMetrics.clear();
@@ -408,6 +470,7 @@ function planTiles(){
   const signature=list.map(t=>t.id).sort().join('|');
   if(signature===lastTerrainTileSignature)return;
   planDistantMountainTiles();
+  planOceanTiles();
   lastTerrainTileSignature=signature;
   const nextSegments=new Map();
   for(const tile of list){
@@ -459,6 +522,7 @@ function processQueue(){
     }
   }
   processDistantMountainQueue();
+  processOceanQueue();
   if(!bootReady){
     const nearby=[...wanted].filter(id=>{
       const t=active.get(id)?.data.tile??queue.find(a=>a.id===id);
@@ -556,6 +620,7 @@ function updateInspectionCamera(dt){
   }
 }
 function updateCamera(){
+  if(oceanShader)oceanShader.uniforms.uOceanTime.value=performance.now()/1000;
   if(globe)return;
   const foot=findGround(player.x,player.z);
   const groundY=foot?.y??analyticGround(player.x,player.z);
@@ -1756,7 +1821,9 @@ function inspectionStatus(){
     watershedConnectivity:watershedConnectivity?.summary??null,
     mapLayers:{...hydroMapLayers},
     mapRevision:HYDRO_MAP_REV,
-    physicalWaterMeshes:false
+    physicalWaterMeshes:false,
+    physicalOceanSurfaceMeshes:oceanMeshes.size>0,
+    freshwaterRiverMeshes:false
   };
 }
 function notifyTravel(message,kind='info'){
@@ -1837,6 +1904,35 @@ function travelToSelectedGlobePoint(){
   updateClimateReadout();
   notifyTravel('Hurtigreise startet ved kote '+destination.elevationMeters.toFixed(1)+' m');
   return {success:true,state:'loading',selected:destination};
+}
+function travelToCoast(){
+  const anchor=globeSelection?.direction??directionFromTangent(frame,player.x,player.z);
+  const selection=chooseCoastalLanding(anchor);
+  if(!selection.success)return selection;
+  const destination=setGlobeSelection(selection.direction);
+  if(!destination.valid)return {success:false,reason:'Landkandidat er ikke lenger tørr'};
+  const trip=travelToSelectedGlobePoint();
+  if(!trip.success)return trip;
+  // A verified coast landing should face the actual ocean, not arbitrary
+  // geographic north. The direction is computed from real ECEF vectors.
+  const dot=(a,b)=>a.reduce((s,v,j)=>s+v*b[j],0);
+  player.yaw=Math.atan2(dot(selection.seaDirection,frame.east),
+    dot(selection.seaDirection,frame.north));
+  player.pitch=-.085;
+  coastalTravelStatus={revision:COASTAL_TRAVEL_REV,
+    bearingToOceanDegrees:(player.yaw*180/Math.PI+360)%360,
+    latitudeDegrees:destination.latitudeDegrees,
+    longitudeDegrees:destination.longitudeDegrees,
+    elevationMeters:destination.elevationMeters,
+    distanceToCoastMeters:selection.distanceToCoastMeters,
+    referenceDistanceMeters:selection.distanceFromReferenceMeters,
+    coastalLandGeographicallyVerified:true,physicalOceanWaterLevelMeters:0,
+    message:'Kystreise til tørt land '+destination.elevationMeters.toFixed(0)+
+      ' moh. · kyst '+(selection.distanceToCoastMeters/1000).toFixed(1)+' km'};
+  if($('oceanInfo')){$('oceanInfo').hidden=false;
+    $('oceanInfo').textContent=coastalTravelStatus.message;}
+  notifyTravel(coastalTravelStatus.message);
+  return {success:true,...coastalTravelStatus};
 }
 function selectGlobePointByDirection(direction){
   if(!globe)setGlobe(true);
@@ -1972,6 +2068,7 @@ function initInput(){
   $('mountainVista').onclick=travelToRuggedMountainVista;
   $('globalProvinceNext').onclick=travelToNextGlobalProvince;
   $('globeTravelConfirm').onclick=travelToSelectedGlobePoint;
+  $('coastTravel').onclick=travelToCoast;
   $('planetViewMode').onchange=e=>setPlanetColorMode(e.target.value);
   $('climateMonth').oninput=e=>setClimateMonth(e.target.value);
   $('climateHour').oninput=e=>setSolarHour(e.target.value,{manual:true});
@@ -2205,6 +2302,15 @@ try{
     getGlobalTerrainCoverage:()=>globalTerrainCoverage,
     runTerrainPerspectiveAudit,
     getTerrainPerspectiveReport:()=>terrainPerspectiveReport,
+    getCoastalTravelStatus:()=>coastalTravelStatus,
+    travelToCoast,
+    getOceanRendering:()=>({revision:OCEAN_SURFACE_REV,
+      activeMeshes:oceanMeshes.size,pendingTiles:oceanQueue.length,
+      generatedMeshes:oceanBuilt,surfaceTriangles:oceanTriangles,
+      shorelineClipping:true,waterLevelMeters:0,
+      physicalOceanSurfaceMeshes:oceanMeshes.size>0,
+      freshwaterRiverMeshes:false,hydrologicalErosionApplied:false,
+      survey:oceanSurvey}),
     getDistantMountainLOD:()=>({revision:DISTANT_MOUNTAIN_LOD_REV,
       activeMeshes:distantMountainMeshes.size,pendingMeshes:distantMountainQueue.length,
       visibleCandidates:distantMountainWanted.size,built:distantMountainBuilds,
@@ -2271,7 +2377,8 @@ try{
     getPlanetaryOceanFlux:(month=Number($('climateMonth').value))=>
       ensurePlanetHydrology().oceanFluxAudit(month),
     getPlanetaryFlowState:()=>({active:planetFlowShown,stats:planetFlowStats,
-      selectedMonth:Number($('climateMonth').value),physicalWaterMeshes:false}),
+      selectedMonth:Number($('climateMonth').value),physicalWaterMeshes:false,
+      physicalOceanSurfaceMeshes:oceanMeshes.size>0}),
     getClimateHydrologyProbe:(nodeId,month=Number($('climateMonth').value))=>
       ensureClimateHydrology().atNode(nodeId,month),
     getClimateHydrologyTransfers:(month=Number($('climateMonth').value))=>

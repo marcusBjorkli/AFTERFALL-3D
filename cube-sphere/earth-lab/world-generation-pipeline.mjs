@@ -12,13 +12,13 @@ import {BIOME_GENERATOR_PROFILE,biomeForClimate} from './biome-generator.mjs';
 import {RIVER_GENERATOR_PROFILE,riverGeneratorState} from './river-generator.mjs';
 import {VEGETATION_GENERATOR_PROFILE,vegetationForBiome} from './vegetation-generator.mjs';
 
-export const WORLD_PIPELINE_REV='AF.WORLD.PIPELINE.P1.5.4A';
+export const WORLD_PIPELINE_REV='AF.WORLD.PIPELINE.P1.5.4C';
 export const GENERATOR_ORDER=Object.freeze([
   'TerrainGenerator','ErosionGenerator','RiverGenerator','ClimateGenerator',
   'BiomeGenerator','VegetationGenerator'
 ]);
 export const GENERATOR_STAGES=Object.freeze([
-  {id:'TerrainGenerator',status:'active-local-silhouette-validated',output:'P1.5.4A adds real 4–150km folded ridges, plateau scarps, valleys and 64–96km physically streamed FPS horizon across all land beyond the 18 named provinces. Everest-class summit and hydrology-first stage order preserved.'},
+  {id:'TerrainGenerator',status:'active-physical-mountain-lod-ocean-rendering',output:'P1.5.4B: geodetically selected physical distant mountain summits up to 365km with true Earth curvature and actual heightfield; P1.5.4C: global physical sea-level-0 mesh, coastline clip and coastal LAND travel. Freshwater river/erosion generation remains provisional.'},
   {id:'ErosionGenerator',status:'source-attribution-audited-no-global-import',output:'P1.5.4 provenance of H.5.1 distant upgradient sources distinguished from ambiguous coarse/local rainfall for 12 months; Q is not yet injected into 2km regional climate and no physical erosion.'},
   {id:'RiverGenerator',status:'diagnostic',output:'250 m receiver and rainfall-fed H.5.2.2 diagnostic corridors'},
   {id:'ClimateGenerator',status:'active-provisional',output:'H.5 precipitation, temperature and hydrology forcing'},
@@ -96,7 +96,7 @@ export function auditGenerationPipeline({
   vegetation:{...vegetation,implemented:false,placeholder:true,treesSpawned:0,
     revision:VEGETATION_GENERATOR_PROFILE.revision},
   physicallyConsistentTopography:true,
-  caveat:'P1.5.4A upgrades physically sampled mid-scale valleys and first-person distance render (not a camera-only visual exaggeration). H.5.1 source ownership remains diagnostic and 2km gates unverified; no global Q import, sediment transport or permanent hydrologic incision.'
+  caveat:'P1.5.4B/C adds distant physical summit rendering and a coastline-clipped planetary sea surface (0m) with shore travel, without moving terrain or hydrology. Regional H.5.1 runoff ownership remains diagnostic: physical freshwater rivers, sediment transport and permanent incision are not yet implemented.'
  };
 }
 export function pipelineContractCheck(report){
