@@ -4,6 +4,17 @@
  */
 import {solarDay} from './planet-climate-biomes.mjs';
 export const POLAR_LIGHT_REVISION='A.3.9.1.3.4.3.B.1.1';
+/** Global clock time when a destination is at local solar noon.
+ * The globe clock's meridian is +90° E, not the player's longitude.
+ * Only a VIEW/arrival clock adjustment; solar vector, axial tilt and
+ * polar day/night mechanics remain unchanged.
+ */
+export function globalHourForLocalNoon(direction){
+ const d=unit(direction);
+ const lon=Math.atan2(d[2],d[0])*180/Math.PI;
+ const globalHour=12+(90-lon)/15;
+ return ((globalHour%24)+24)%24;
+}
 const RAD=Math.PI/180,TAU=Math.PI*2,clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 function unit(vec){
   if(!Array.isArray(vec)||vec.length!==3||vec.some(v=>!Number.isFinite(v)))throw TypeError('Invalid world direction');

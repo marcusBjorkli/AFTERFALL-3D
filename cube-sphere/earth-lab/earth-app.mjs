@@ -12,7 +12,8 @@ import {INSPECTION_REV,buildHydrologyInspectionGeometry,panInspection,zoomInspec
 import {HYDRO_MAP_REV,DEFAULT_MAP_LAYERS,buildHydrologyAnalysisMap,getHydrologyMapNode,mapLayout,renderHydrologyAnalysisMap} from './hydrology-analysis-map.mjs';
 import {WATERSHED_SUPERCLUSTER_REV,buildWatershedSupercluster} from './watershed-supercluster.mjs';
 import {CLIMATE_REVISION,BIOME_REVISION,AXIAL_TILT_DEGREES,climateSample,biomeRGB,BIOME_NAMES_NO} from './planet-climate-biomes.mjs';
-import {POLAR_LIGHT_REVISION,solarDirection,localLightEnvelope} from './polar-seasonal-lighting.mjs';
+import {POLAR_LIGHT_REVISION,solarDirection,localLightEnvelope,
+  globalHourForLocalNoon} from './polar-seasonal-lighting.mjs';
 import {CLIMATE_HYDROLOGY_REV,buildClimateHydrology} from './climate-hydrology-h5.mjs';
 import {PLANETARY_HYDROLOGY_REV,buildPlanetaryClimateHydrology} from './planetary-hydrology-h51.mjs';
 import {planetaryFlowLineData} from './planetary-hydro-visual-h51.mjs';
@@ -43,6 +44,7 @@ boot.advance('modules',22,'Grafikkmoduler lastet');
 const background=0xa9c1ce;
 let renderer,camera,inspectionCamera,scene,globeScene,globeCamera,globeMesh;
 let globeSunLamp,globeAmbient,groundSun,groundAmbient,solarHour=12;
+let autoLocalDaylightOnTravel=true;
 let sunlightEnabled=true,lastSolarState=null,globeDrag=null;
 let frame,spawn,player,globe=false,globeZoom=9,globeRot=0,globeLat=.24;
 let firstPersonFovDeg=DEFAULT_VERTICAL_FOV_DEGREES;
@@ -137,10 +139,13 @@ function updateSeasonalLighting(){
     globeAmbientIntensity:globeAmbient?.intensity??null,
     localAmbientIntensity:groundAmbient?.intensity??null,
     physicallySimulatedAtmosphere:false,
-    renderedDayNight:sunlightEnabled
+    renderedDayNight:sunlightEnabled,
+    localDaylightOnTravel:autoLocalDaylightOnTravel,
+    globalClockHour:solarHour
   };
 }
-function setSolarHour(hour){
+function setSolarHour(hour,{manual=false}={}){
+  if(manual)autoLocalDaylightOnTravel=false;
   solarHour=Math.max(0,Math.min(24,Number(hour)));
   $('climateHour').value=String(solarHour);
   $('climateHourText').textContent=solarHour.toFixed(0)+':00';
@@ -408,6 +413,9 @@ function rebase(){
   if(inspector.active)setInspection(false);
   const newDirection=directionFromTangent(frame,player.x,player.z);
   frame=createTangentFrame(newDirection);player.x=0;player.z=0;
+  // The sun is defined in ECEF: recalculate its tangent-space direction
+  // whenever the local camera origin is re-anchored.
+  updateSeasonalLighting();
   clearCoupledOverlay();
   clearH522Overlay();
   clearTiles();planTiles();
@@ -1740,6 +1748,13 @@ function travelToSelectedGlobePoint(){
   // Never re-seed the planet or move the physical cube-sphere.
   // Re-anchor the local tangent frame and stream real collision tiles.
   frame=createTangentFrame(destination.direction);
+  // Before this fix, the directional light retained its OLD tangent frame
+  // after globe travel. Also 12:00 at 90°E is night in many destinations.
+  // Preview each land destination at its own physical solar noon by default.
+  // If the user has manually chosen the global time, respect that setting.
+  if(autoLocalDaylightOnTravel)
+    setSolarHour(globalHourForLocalNoon(destination.direction));
+  else updateSeasonalLighting();
   player.x=0;player.z=0;
   player.yaw=0;player.pitch=-.12;
   player.verticalOffset=0;player.verticalSpeed=0;
@@ -1892,7 +1907,7 @@ function initInput(){
   $('globeTravelConfirm').onclick=travelToSelectedGlobePoint;
   $('planetViewMode').onchange=e=>setPlanetColorMode(e.target.value);
   $('climateMonth').oninput=e=>setClimateMonth(e.target.value);
-  $('climateHour').oninput=e=>setSolarHour(e.target.value);
+  $('climateHour').oninput=e=>setSolarHour(e.target.value,{manual:true});
   $('seasonalLight').onchange=e=>{
     sunlightEnabled=e.target.checked;
     updateSeasonalLighting();
@@ -2094,7 +2109,10 @@ try{
   globeAmbient=new THREE.AmbientLight(0xffffff,.07);globeScene.add(globeAmbient);
   globeSunLamp=new THREE.DirectionalLight(0xffffff,2.65);globeSunLamp.position.set(0,1,10);globeScene.add(globeSunLamp);
   globeCamera=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,.1,100);
-  initInput();planTiles();
+  initInput();
+  // Initial safe spawn must also receive daylight, regardless of longitude.
+  setSolarHour(globalHourForLocalNoon(spawn.direction));
+  planTiles();
   boot.advance('terrain',50,'Forbereder terreng-chunks');
   renderer.setAnimationLoop(t=>{
     try{if(boot.state().status!=='failed')animate(t)}

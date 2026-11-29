@@ -40,22 +40,23 @@ const PORT=Number(process.env.EARTHLAB_TEST_PORT||38748);
    assert.equal(trip.success,true,JSON.stringify(trip));
    await page.waitForFunction(()=>window.AFTERFALL_EARTH_LAB?.getGlobeTravelState?.().state==='arrived',
     null,{timeout:180000,polling:1200});
-   // The global clock is referenced to 90° E. The user's three image
-   // coordinates can otherwise all appear at night in the automated test.
-   // Use their REAL local noon for an honest daylight render (not a fake light).
-   const noon=(12+(90-lon)/15)%24;
-   await page.locator('#climateHour').evaluate((input,hour)=>{
-     input.value=String(hour);input.dispatchEvent(new Event('input',{bubbles:true}));
-   },noon);
+   // P1.5.4A.1 automatic solar noon now follows the globe destination.
+   // Do not set the time manually: validate the real arrival lighting.
    await page.waitForTimeout(4500);
    const s=await page.evaluate(()=>{
     const a=window.AFTERFALL_EARTH_LAB;
     return {streaming:a.getStreaming(),
      perspective:a.runTerrainPerspectiveAudit(),
      camera:a.getFirstPersonCamera(),
+     sun:a.getSolarLighting(),
      ground:a.probeGround(0,0)};
    });
    assert.equal(s.camera.verticalDegrees,55);
+   assert.equal(s.sun.localDaylightOnTravel,true);
+   assert.ok(s.sun.localSolarAltitudeDeg>28,
+     'Travel must arrive in local daylight: '+JSON.stringify(s.sun));
+   assert.ok(s.sun.localAmbientIntensity>.90,
+     'Do not render near-black terrain under global 90E noon lighting');
    assert.equal(s.perspective.realGeometryOnly,true);
    assert.ok(s.perspective.global.risingSkylineViewpointFraction>.9);
    assert.equal(s.perspective.global.actualWaterErosion,false);
@@ -64,13 +65,15 @@ const PORT=Number(process.env.EARTHLAB_TEST_PORT||38748);
    assert.ok(s.ground.ground,'No physical mesh collision after travel');
    assert.ok(Math.abs(s.ground.ground.y-s.ground.analytic)<3,
       'Shared analytical/mesh ground mismatch');
-   const out='diagnostic-output/p154a-site-'+(i+1)+'.jpg';
+   const out='diagnostic-output/p154a1-daylight-site-'+(i+1)+'.jpg';
    await page.screenshot({path:out,type:'jpeg',quality:80});
    outcomes.push({site:i+1,lat,lon,
     sampledHeight:s.perspective.player.centerHeightMeters,
     risingBearingFraction:s.perspective.player.bearingFractionWithOver1DegreeSilhouette,
     streamingRadiusKm:s.streaming.viewRadiusMeters/1000,
     nearCollisionTile:s.ground.ground.size,
+    localSunAltitudeDeg:s.sun.localSolarAltitudeDeg,
+    localAmbientIntensity:s.sun.localAmbientIntensity,
     loadedTiles:s.streaming.active,pending:s.streaming.pending,
     screenshot:out});
   }

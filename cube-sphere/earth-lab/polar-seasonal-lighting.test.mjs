@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {directionAt,R,EARTH_SEED,terrainSample} from './earth-model.mjs';
 import {solarDay,climateSample,seaIceClimateProxy,AXIAL_TILT_DEGREES}
  from './planet-climate-biomes.mjs';
-import {solarDirection,solarElevation,localLightEnvelope,POLAR_LIGHT_REVISION}
+import {solarDirection,solarElevation,localLightEnvelope,globalHourForLocalNoon,POLAR_LIGHT_REVISION}
  from './polar-seasonal-lighting.mjs';
 
 test('PL01 solar vector uses actual axial tilt, globe north and south illumination reverse',()=>{
@@ -76,4 +76,25 @@ test('PL04 actual procedural poles keep their land/ocean mask, seasonal ice indi
   const southWinter=climateSample(directionAt(-90,0),{dayOfYear:172});
   const southSummer=climateSample(directionAt(-90,0),{dayOfYear:355});
   assert.ok(southWinter.seaIceFraction>=southSummer.seaIceFraction);
+});
+
+test('PL05 P1.5.4A.1: every globe travel direction gets local noon regardless of the 90E clock reference',()=>{
+ for(const [lat,lon,day] of [
+   [48.034,-18.254,172],[-.867,7.031,172],[49.595,56.613,172],
+   [3,150,172],[-35,-170,355],[23,179.999,80],[0,-179.999,80],
+   [75,0,172],[-75,0,355]]){
+   const d=directionAt(lat,lon);
+   const hour=globalHourForLocalNoon(d);
+   assert.ok(hour>=0&&hour<24);
+   const solar=solarElevation(d,day,hour);
+   const expected=90-Math.abs(lat-solar.declinationDeg);
+   assert.ok(Math.abs(solar.altitudeDeg-expected)<1e-9,
+      JSON.stringify({lat,lon,day,hour,alt:solar.altitudeDeg,expected}));
+   assert.ok(solar.altitudeDeg>5);
+ }
+ const southWinter=directionAt(-85,60),polarWinterHour=globalHourForLocalNoon(southWinter);
+ assert.ok(solarElevation(southWinter,172,polarWinterHour).altitudeDeg<0,
+   'Do not suppress actual polar night');
+ assert.throws(()=>globalHourForLocalNoon([NaN,0,1]),TypeError);
+ assert.throws(()=>globalHourForLocalNoon([0,0,0]),RangeError);
 });
