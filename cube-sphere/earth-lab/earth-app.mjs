@@ -971,14 +971,21 @@ function updateErosionPilotDisplay(){
   if(!el)return;
   el.hidden=erosionPilotStatus.state==='idle';
   if(erosionPilotStatus.state==='running')
-    el.textContent='P1.5.1 · '+erosionPilotStatus.stage+
+    el.textContent='P1.5.2 · '+erosionPilotStatus.stage+
       '\nHydrologisk analyse kjører utenfor WebGL-tråden. Terrenget endres ikke.';
   else if(erosionPilotStatus.state==='error')
-    el.textContent='P1.5.1 · Beregningsfeil: '+erosionPilotStatus.error;
+    el.textContent='P1.5.2 · Beregningsfeil: '+erosionPilotStatus.error;
   else if(erosionPilotResult){
     const s=erosionPilotResult.summary,h=erosionPilotResult.coupledHydrology;
     const g=erosionPilotResult.globalCoupling;
-    el.textContent='P1.5.1 · ErosionGenerator – global hydrologisk kobling'+
+    const b=erosionPilotResult.regionalHandoff;
+    el.textContent='P1.5.2 · ErosionGenerator – global/regional hydrologisk kobling'+
+      (erosionPilotResult.wetReference?' · VÅTT REFERANSEFELT':' · SPILLERPOSISJON')+
+      '\n256 km / 2 km → 128 km / 1 km → 32 km / 250 m'+
+      '\nGeodetiske 256→128 km innløpsporter: '+b.outerPerimeterGateCount+
+      ' · 128→32 km: '+b.inner32KmGateCount+
+      '\nMånedlig overført vann: '+(b.month.intermediateReceivedM3/1e6).toFixed(2)+
+      ' mill. m³ · grenseavvik '+b.month.relativeHandoffError.toExponential(2)+
       '\nGlobal Cube-Sphere: '+g.regionCount+' regioner / '+g.crossCubeFaceEdges+
       ' koblinger over kubegrenser, '+g.crossRegionEdges+' regionlenker'+
       '\nHavnivå-utløp: '+g.oceanTerminalNodes+
@@ -991,10 +998,10 @@ function updateErosionPilotDisplay(){
       '\nH.5.2.1 regionlenker: '+h.crossRegionLinks+
       ' · interne endepunkt '+h.internalSeamTerminals+
       '\nVIKTIG: Dette er en regional numerisk forhåndsvisning, IKKE en gravd elv.'+
-      ' Vannføring utenfor 128 km er fortsatt ukjent.';
+      ' Globalt tilsig over ytre 256 km er ennå ikke koblet til lokale porter.';
   }
 }
-function requestErosionPilot(){
+function requestErosionPilot(options={}){
   if(erosionPilotStatus.state==='running')return {...erosionPilotStatus};
   const anchor=directionFromTangent(frame,player.x,player.z);
   const month=Number($('climateMonth').value);
@@ -1012,10 +1019,12 @@ function requestErosionPilot(){
         erosionPilotResult={
           summary:data.summary,coupledHydrology:data.coupledHydrology,
           globalCoupling:data.globalCoupling,
+          regionalHandoff:data.regionalHandoff,
           crossSection:data.crossSection,
-          anchorDirection:data.anchorDirection,durationMs:data.durationMs
+          anchorDirection:data.anchorDirection,durationMs:data.durationMs,
+          wetReference:Boolean(data.wetReference)
         };
-        erosionPilotStatus={state:'ready',stage:'Planetær routing kontrollert · lokal erosjonstest validert',error:null};
+        erosionPilotStatus={state:'ready',stage:'256→128→32 km vannføring kontrollert · global coarse-grense åpen',error:null};
       }else if(data?.type==='erosionError'){
         erosionPilotStatus={state:'error',stage:'Modellen feilet',error:data.message};
       }
@@ -1026,7 +1035,8 @@ function requestErosionPilot(){
         error:error.message??String(error)};
       updateErosionPilotDisplay();
     });
-    erosionPilotWorker.postMessage({type:'erosion',anchorDirection:anchor,month});
+    erosionPilotWorker.postMessage({type:'erosion',anchorDirection:anchor,month,
+      wetReference:Boolean(options?.wetReference)});
   }catch(error){
     erosionPilotStatus={state:'error',stage:'Kunne ikke starte',error:String(error)};
     updateErosionPilotDisplay();
@@ -1776,7 +1786,8 @@ function initInput(){
   for(const event of ['pointerup','pointercancel','lostpointercapture'])$('run').addEventListener(event,()=>runTouch=false);
   $('toggleGlobe').onclick=()=>setGlobe(!globe);
   $('pipelineAudit').onclick=runPipelineAudit;
-  $('erosionPilot').onclick=requestErosionPilot;
+  $('erosionPilot').onclick=()=>requestErosionPilot();
+  $('erosionPilotWet').onclick=()=>requestErosionPilot({wetReference:true});
   $('mountainNext').onclick=travelToNextMountainView;
   $('mountainPeakGlobe').onclick=focusHighestSummitOnGlobe;
   $('mountainPeakView').onclick=travelToHighestSummitView;
@@ -2004,6 +2015,7 @@ try{
     getErosionPilotStatus:()=>({...erosionPilotStatus}),
     getErosionPilotSummary:()=>erosionPilotResult?.summary??null,
     getGlobalHydrologyCoupling:()=>erosionPilotResult?.globalCoupling??null,
+    getRegionalHydrologyHandoff:()=>erosionPilotResult?.regionalHandoff??null,
     getErosionPilotCrossSection:()=>erosionPilotResult?.crossSection??[],
     requestErosionPilot,
     getPipelineAudit:()=>pipelineAuditResult,

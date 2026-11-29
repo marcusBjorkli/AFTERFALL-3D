@@ -63,7 +63,8 @@ export function buildInterregionalHydrology(globalModel,settings={}){
     ...settings,anchorDirection,
     climateAt:useApproximateOrographicField?coarseClimateAt:settings.climateAt,
     parentSpanMeters:128000,parentCellMeters:1000,
-    childSpanMeters:32000,childCellMeters:250
+    childSpanMeters:32000,childCellMeters:250,
+    externalParentGateFlows:settings.externalParentGateFlows??[]
   });
   const parent=nested.parent,climate=nested.parentClimate,
     n=parent.nodes.length,mid=64,clusters=4;
@@ -92,17 +93,22 @@ export function buildInterregionalHydrology(globalModel,settings={}){
   for(let m=0;m<12;m++){
     const seconds=MONTH_DAYS[m]*SEC;
     const local=Array(clusters).fill(0),incoming=Array(clusters).fill(0),
+      outside=Array(clusters).fill(0),
       outgoing=Array(clusters).fill(0),terminal=Array(clusters).fill(0);
+    for(const gate of nested.externalParentGateFlows){
+      outside[nodeOwners[gate.id]]+=gate.monthlyM3s[m]*seconds;
+    }
+    const parentQ=nested.monthlyParentDischargeM3s[m];
     for(const node of parent.nodes){
       if(node.elevation>0){
         local[nodeOwners[node.id]]+=climate.localRunoffMm[m][node.id]*
           node.areaM2*.001;
       }
       if(parent.downstream[node.id]<0)
-        terminal[nodeOwners[node.id]]+=climate.monthlyDischargeM3s[m][node.id]*seconds;
+        terminal[nodeOwners[node.id]]+=parentQ[node.id]*seconds;
     }
     const routed=transfers.map(edge=>{
-      const volumeM3=climate.monthlyDischargeM3s[m][edge.from]*seconds;
+      const volumeM3=parentQ[edge.from]*seconds;
       outgoing[edge.fromRegion]+=volumeM3;
       incoming[edge.toRegion]+=volumeM3;
       return {
@@ -116,24 +122,27 @@ export function buildInterregionalHydrology(globalModel,settings={}){
     });
     const budgets=Array.from({length:clusters},(_,id)=>({
       region:id,localRunoffM3:local[id],
+      outerParentIncomingM3:outside[id],
       crossRegionIncomingM3:incoming[id],
       crossRegionOutgoingM3:outgoing[id],
       externalOutletM3:terminal[id],
-      residualM3:local[id]+incoming[id]-outgoing[id]-terminal[id],
-      relativeError:rel(local[id]+incoming[id],outgoing[id]+terminal[id])
+      residualM3:local[id]+outside[id]+incoming[id]-outgoing[id]-terminal[id],
+      relativeError:rel(local[id]+outside[id]+incoming[id],outgoing[id]+terminal[id])
     }));
     const totalSource=sum(local),totalOcean=sum(terminal);
     const maxClusterError=Math.max(...budgets.map(b=>b.relativeError));
-    if(rel(totalSource,totalOcean)>1e-10||maxClusterError>1e-10)
+    const outsideSupply=sum(outside);
+    if(rel(totalSource+outsideSupply,totalOcean)>1e-10||maxClusterError>1e-10)
       throw Error('H.5.2.1 monthly cross-cluster volume ledger failed: '+(m+1)+
         ' / '+maxClusterError);
     months.push({
       month:m+1,localRunoffM3:totalSource,
+      outerParentIncomingM3:outsideSupply,
       outerPerimeterOutflowM3:totalOcean,
       internalIncomingTransfersM3:sum(incoming),
       internalOutgoingTransfersM3:sum(outgoing),
       positiveSeamLinks:routed.filter(e=>e.volumeM3>1e-8).length,
-      relativeGlobalError:rel(totalSource,totalOcean),
+      relativeGlobalError:rel(totalSource+outsideSupply,totalOcean),
       maxClusterBudgetError:maxClusterError,
       regions:budgets
     });
@@ -157,9 +166,14 @@ export function buildInterregionalHydrology(globalModel,settings={}){
     annualChildInflowM3:nested.summary.annualParentToChildM3,
     annualParentOceanOrBoundaryOutflowM3:sum(months.map(m=>m.outerPerimeterOutflowM3)),
     enclosingParentBoundaryStillOpen:true,
+    externalParentGateCount:nested.externalParentGateFlows.length,
+    annualExternalParentInflowM3:sum(months.map(m=>m.outerParentIncomingM3)),
+    parentHas256KmModeledDonors:nested.externalParentGateFlows.length>0,
     planetary313KmGraphIsAdvisory:true,
     noPhysicalRiverMeshes:true,
-    caveat:'Four 64km regions and inner 32km child share one model. 128km boundary is open, so truly planet-wide upstream supply is not yet inferred.'
+    caveat:nested.externalParentGateFlows.length?
+      '128km inlets receive modeled outer-256km runoff with conservative monthly gates. Beyond 256km is still open and planetary 313km Q not injected.':
+      'Four 64km regions and inner 32km child share one model. 128km boundary is open, so truly planet-wide upstream supply is not yet inferred.'
   };
   return {
     revision:INTERREGIONAL_REV,summary,nested,

@@ -41,6 +41,10 @@ export function analyzeWatershedSupercluster(model){
     localTerminalCount:0
   }));
   for(const node of model.nodes){
+    // The expected partition area is DRY land. On 128km and larger
+    // coast-spanning grids, including ocean-node quadrature incorrectly
+    // makes the balance fail even though every shared node is unique.
+    if(node.elevation<=0)continue;
     const weights=nodeAreaWeights(node,mid);
     for(let i=0;i<4;i++)clusterAreaM2[i]+=node.areaM2*weights[i];
   }

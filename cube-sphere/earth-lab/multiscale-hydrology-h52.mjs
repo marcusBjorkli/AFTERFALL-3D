@@ -86,12 +86,21 @@ export function buildMultiscaleHydrology(calibrated,{
   parentSpanMeters=64000,parentCellMeters=1000,
   childSpanMeters=32000,childCellMeters=250,
   climateAt=null,spinupYears=3,heightAt=null,
-  onStage=null
+  externalParentGateFlows=[],onStage=null
 }={}){
   validate(calibrated,{parentSpanMeters,parentCellMeters,childSpanMeters,childCellMeters,
     spinupYears,climateAt,heightAt});
   if(onStage!==null&&typeof onStage!=='function')throw TypeError('onStage must be a function');
   const stage=(name)=>onStage?.(name);
+  if(!Array.isArray(externalParentGateFlows)||
+      externalParentGateFlows.length>512||
+      externalParentGateFlows.some(g=>!Number.isInteger(g?.id)||
+        !g.monthlyM3s||g.monthlyM3s.length!==12||
+        Array.from(g.monthlyM3s).some(q=>!Number.isFinite(q)||q<0)))
+    throw TypeError('Monthly external parent boundary flow gates required');
+  const parentInletIds=externalParentGateFlows.map(g=>g.id);
+  if(new Set(parentInletIds).size!==parentInletIds.length)
+    throw Error('Duplicate canonical outer parent gates');
   const sharedTerrain=heightAt??((dir)=>terrainHeight(dir));
   stage('Foreldreområde 64 km / mottakergraf');
   const parent=buildCoupledRegionalHydrology(calibrated,{
@@ -99,8 +108,19 @@ export function buildMultiscaleHydrology(calibrated,{
     cellMeters:parentCellMeters,minStreamLandCells:4,
     minStreamCatchmentKm2:3,tributaryCells:24,mainstemCells:90,
     outletPolicy:'open-boundary',routingMode:'steepest-filled',
-    minValleyDepthMeters:0,heightAt:sharedTerrain
+    minValleyDepthMeters:0,heightAt:sharedTerrain,
+    exteriorInletNodeIds:parentInletIds
   });
+  for(const gate of externalParentGateFlows){
+    const node=parent.nodes[gate.id];
+    if(!node?.boundary||node.elevation<=0||
+      gate.local&&Math.hypot(node.local.x-gate.local.x,
+        node.local.z-gate.local.z)>1e-5)
+      throw Error('Outside-parent inflow must match a unique inland perimeter node');
+    if(parent.downstream[gate.id]<0||
+       parent.nodes[parent.downstream[gate.id]].boundary)
+      throw Error('Outside-parent inlet must physically enter the parent DEM');
+  }
   stage('Månedlig klimatisk avrenning i foreldreområdet');
   const pc=buildClimateHydrology(parent,{climateAt,spinupYears});
   const half=childSpanMeters/2,side=childSpanMeters/childCellMeters+1;
@@ -137,11 +157,25 @@ export function buildMultiscaleHydrology(calibrated,{
   const child=childBundle.model;
   stage('Månedlig lokal avrenning i barnenettet');
   const cc=buildClimateHydrology(child,{climateAt,spinupYears});
-  const summaries=[],discharge=[];
+  const summaries=[],discharge=[],monthlyParentDischargeM3s=[];
   for(let m=0;m<12;m++){
     const seconds=MONTH_DAYS[m]*SEC;
     const ext=new Float64Array(parent.nodes.length);
-    let generatedOutsideM3=0,terminalOutsideM3=0;
+    let generatedOutsideM3=0,terminalOutsideM3=0,parentBoundaryInflowM3=0;
+    const outerExtra=new Float64Array(parent.nodes.length);
+    for(const gate of externalParentGateFlows){
+      const q=gate.monthlyM3s[m];
+      ext[gate.id]+=q;
+      outerExtra[gate.id]+=q;
+      parentBoundaryInflowM3+=q*seconds;
+      generatedOutsideM3+=q*seconds;
+    }
+    for(let k=parent.visitOrder.length-1;k>=0;k--){
+      const id=parent.visitOrder[k],to=parent.downstream[id];
+      if(to>=0)outerExtra[to]+=outerExtra[id];
+    }
+    monthlyParentDischargeM3s.push(Float64Array.from(
+      pc.monthlyDischargeM3s[m],(q,id)=>q+outerExtra[id]));
     const outsideFlows=new Map();
     // The external ledger uses only parent-grid runoff generated outside the
     // inner child. Child runoff is *never* supplied twice via parent rates.
@@ -197,6 +231,7 @@ export function buildMultiscaleHydrology(calibrated,{
       externalInletM3:incomingM3,
       directCoastalTransferM3:coastalM3,
       externalRunoffFromParentM3:generatedOutsideM3,
+      externalParentBoundaryInflowM3:parentBoundaryInflowM3,
       externalRunoffExitingParentM3:terminalOutsideM3,
       childTerminalM3:terminalM3,
       relativeChildBudgetError:abs(expectedM3-terminalM3)/Math.max(1,expectedM3),
@@ -218,6 +253,10 @@ export function buildMultiscaleHydrology(calibrated,{
     inletGateCount:activeGates.length,coastalGateCount:excludedOceanGates.length,
     mappedCrossingSources:allGates.reduce((n,g)=>n+g.parentDonors.length,0),
     annualParentToChildM3:annualExternalM3,annualChildTerminalM3,
+    parentBoundaryInletGates:externalParentGateFlows.length,
+    parentBoundaryInflowFromOuterModeled:externalParentGateFlows.length>0,
+    annualOutsideParentSuppliedM3:total(summaries.map(m=>
+      m.externalParentBoundaryInflowM3)),
     maxChildBudgetRelativeError:Math.max(...summaries.map(s=>s.relativeChildBudgetError)),
     maxExternalBudgetRelativeError:Math.max(...summaries.map(s=>s.relativeParentDonorError)),
     externalParentBoundaryFluxKnown:false,
@@ -230,6 +269,8 @@ export function buildMultiscaleHydrology(calibrated,{
     monthSummaries:summaries,
     parent,child,connectivity:childBundle.connectivity,
     parentClimate:pc,childClimate:cc,gateList:allGates,
+    externalParentGateFlows,
+    monthlyParentDischargeM3s,
     monthlyDischargeM3s:discharge,
     atNode:(id,month)=>{
       if(!Number.isInteger(id)||id<0||id>=child.nodes.length||

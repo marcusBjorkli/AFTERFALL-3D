@@ -1,4 +1,4 @@
-/* AFTERFALL P1.5.1 – globally audited flow-guided erosion foundation.
+/* AFTERFALL P1.5.2 – three-tier flow-guided erosion foundation.
  *
  * Hydrology FIRST: consume a pre-erosion, acyclic D8 priority-flood receiver
  * graph. Source incision is constrained by upstream catchment and hydraulic
@@ -9,8 +9,8 @@
  * It cannot silently change the globe, coastline, player collision or the
  * existing H.5.2.1 river network. No fake noise-only river channels.
  */
-export const EROSION_GENERATOR_REV='AF.EG.P1.5.1';
-export const EROSION_STATUS='planetary-routing-audited-regional-incision-pilot';
+export const EROSION_GENERATOR_REV='AF.EG.P1.5.2';
+export const EROSION_STATUS='hierarchical-256-to-128-to-32km-inlet-verified-incision-pilot';
 const finite=Number.isFinite;
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 const smooth=x=>{const u=clamp(x);return u*u*(3-2*u)};
@@ -232,11 +232,13 @@ export function erosionPilotSample(field,x,z,baseHeightMeters){
 }
 export const EROSION_GENERATOR_PROFILE=Object.freeze({
  revision:EROSION_GENERATOR_REV,status:EROSION_STATUS,
- usesClimateDrivenRunoff:false, // optional adapter exists, not wired by default
+ usesClimateDrivenRunoff:true, // 3-tier worker consumes H.5 modeled Q (not measured)
  acceptsExternalDischargeM3s:true,
  upstreamAreaFromHydrology:true,
  planetaryGlobalBudgetIntegration:true,
- local128KmBoundaryDischargeStillUnknown:true,
+ local128KmBoundaryDischargeStillUnknown:false,
+ outer256KmBoundaryDischargeStillUnknown:true,
+ threeTierRegionalInletsVerified:true,
  incisionImplemented:false, // globally: intentionally false
  regionalIncisionPilotImplemented:true,
  globallyApplied:false,
@@ -244,7 +246,7 @@ export const EROSION_GENERATOR_PROFILE=Object.freeze({
  sedimentTransportLedgerImplemented:true,
  sedimentDepositionImplemented:false,
  outputMatchesTerrainGenerator:true,
- pending:'P1.5.1 closes planetary 6-face / 96-region coarse Q budgets. Hydrologically correct transfer from global coarse basin to local 128km boundary gates and 250m channels still requires explicit downscaling; do not carve global terrain.'
+ pending:'P1.5.2 closes 256km/2km → 128km/1km → 32km/250m regional inflow budgets. Global ~313km/H.5.1 water is NOT geodetically remapped into the 256km outer boundary. Permanent global excavation remains disabled.'
 });
 
 /** Adapter to ACTUAL H.5.2.1 nested 128 km → 32 km / 250 m receiver graph.
@@ -253,7 +255,22 @@ export const EROSION_GENERATOR_PROFILE=Object.freeze({
  * Unknown inflow beyond the outermost 128 km perimeter is NOT invented.
  */
 export function buildH521ErosionPilot(interregional,{month=6,
- minCatchmentKm2=.6,maxIncisionMeters=36,globalCoupling=null}={}){
+ minCatchmentKm2=.6,maxIncisionMeters=36,globalCoupling=null,
+ hierarchicalHydrology=null}={}){
+ if(hierarchicalHydrology!==null){
+   const s=hierarchicalHydrology.summary;
+   if(s?.revision!=='AF.HYDRO.HIERARCHICAL.P1.5.2'||
+      !s.all12MonthsConserved||!s.sharedGeodeticBoundaryIds||
+      !s.outer128KmInflowFrom256KmResolved||
+      !s.local32KmInflowFrom128KmResolved||
+      s.outer256KmInflowResolved!==false||s.globalErosionApplied!==false||
+      !Number.isFinite(s.maxRelativeHandoffError)||
+      s.maxRelativeHandoffError>1e-9||
+      !Number.isFinite(s.maxRelativeNestedBudgetError)||
+      s.maxRelativeNestedBudgetError>1e-9||
+      hierarchicalHydrology.inner!==interregional)
+     throw Error('Unverified hierarchical hydrology cannot drive physical erosion');
+ }
  if(globalCoupling!==null){
    const s=globalCoupling.summary;
    if(!s?.fullPlanetCatchmentRouting||!s.globalWaterBudgetClosed||
@@ -297,9 +314,14 @@ export function buildH521ErosionPilot(interregional,{month=6,
  field.summary.month=month;
  field.summary.internalClusterSeams=16;
  field.summary.planetaryGlobalFluxAuditVerified=globalCoupling!==null;
+ field.summary.hierarchicalRegionalFluxVerified=hierarchicalHydrology!==null;
+ field.summary.hierarchicalOuterTo128AnnualM3=hierarchicalHydrology?.summary?.annual256To128M3??0;
+ field.summary.outer256KmInflowStillUnknown=true;
  field.summary.planetaryAuditRegions=globalCoupling?.summary?.regionCount??0;
  field.summary.planetaryAcrossFaceEdges=globalCoupling?.summary?.crossCubeFaceEdges??0;
  field.summary.globalHydrologyCoarseOnly=true;
- field.summary.exteriorParentInflowStillUnknown=true;
+ field.summary.exteriorParentInflowStillUnknown=hierarchicalHydrology===null;
+ field.summary.outer256KmInflowStillUnknown=true;
+ field.summary.incisedOnGlobalPhysicalTerrain=false;
  return field;
 }

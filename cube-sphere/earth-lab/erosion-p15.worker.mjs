@@ -1,11 +1,11 @@
-/* AFTERFALL P1.5.1 – off-main-thread planet-audited erosion
+/* AFTERFALL P1.5.2 – conservative triple-nested hydrologic erosion
  * pilot. H.5.2.1 produces the SAME 250m receiver graph and modelled
  * monthly discharge used to inspect rivers. Erosion only returns a preview
  * and a sediment ledger: production terrain is NOT modified until full
  * global boundary conditions and runoff feedback have been validated.
  */
 import {buildCalibratedEarthHydrology} from './hydrology-calibration.mjs';
-import {buildInterregionalHydrology} from './interregional-hydrology-h521.mjs';
+import {buildGlobalRegionalHydrology} from './global-regional-hydrology-p152.mjs';
 import {buildPlanetaryClimateHydrology} from './planetary-hydrology-h51.mjs';
 import {buildGlobalHydrologyCoupling} from './global-hydrology-coupling-p151.mjs';
 import {buildH521ErosionPilot,erosionPilotSample}
@@ -36,17 +36,23 @@ self.addEventListener('message',({data})=>{
      const planetary=buildPlanetaryClimateHydrology(calibratedGraph);
      planetaryCoupling=buildGlobalHydrologyCoupling(calibratedGraph,planetary);
    }
+   const erosionAnchor=data.wetReference===true?
+     calibratedGraph.graph.nodes[2973].direction:data.anchorDirection;
+   if(data.wetReference===true&&
+      calibratedGraph.graph.nodes[2973].elevation<=0)
+     throw Error('Wet reference node must remain above sea level');
    self.postMessage({type:'erosionStage',
-     stage:'Beregner H.5.2.1: fire regioner, 128 km med 32 km barnenett'});
-   const h=buildInterregionalHydrology(calibratedGraph,{
-     anchorDirection:data.anchorDirection,
+     stage:'P1.5.2: kobler 256 km → 128 km → 32 km med 250 m lokale mottakere'});
+   const hierarchy=buildGlobalRegionalHydrology(calibratedGraph,{
+     anchorDirection:erosionAnchor,
      heightAt:preErosionTerrainHeight,
      onStage:stage=>self.postMessage({type:'erosionStage',stage})
    });
+   const h=hierarchy.inner;
    self.postMessage({type:'erosionStage',
      stage:'Kobler månedsvannføring og D8 til fysisk erosjonsmodell'});
    const field=buildH521ErosionPilot(h,{month:data.month,
-     globalCoupling:planetaryCoupling});
+     globalCoupling:planetaryCoupling,hierarchicalHydrology:hierarchy});
    // A numerical before/after profile is intentionally independent from
    // the live mesh. Store enough data for later reproducible validation.
    const focus=field.segments.reduce((best,s)=>
@@ -58,7 +64,7 @@ self.addEventListener('message',({data})=>{
      focus.toLocal.z-focus.fromLocal.z]:[0,1];
    const len=Math.max(1,Math.hypot(...along));
    const perp=[-along[1]/len,along[0]/len];
-   const frame=createTangentFrame(data.anchorDirection),crossSection=[];
+   const frame=createTangentFrame(erosionAnchor),crossSection=[];
    for(let k=-8;k<=8;k++){
      const offset=k*width/5,x=cx+perp[0]*offset,z=cz+perp[1]*offset;
      const dir=directionFromTangent(frame,x,z),base=preErosionTerrainHeight(dir);
@@ -70,6 +76,25 @@ self.addEventListener('message',({data})=>{
    const audit=planetaryCoupling.summary;
    const result={
      summary:field.summary,
+     regionalHandoff:{
+       revision:hierarchy.summary.revision,
+       outerSpanKm:hierarchy.summary.outerSpanKm,
+       middleSpanKm:hierarchy.summary.middleSpanKm,
+       childSpanKm:hierarchy.summary.childSpanKm,
+       outerPerimeterGateCount:hierarchy.summary.outerPerimeterGateCount,
+       inner32KmGateCount:hierarchy.summary.inner32KmGateCount,
+       annual256To128M3:hierarchy.summary.annual256To128M3,
+       annual128To32M3:hierarchy.summary.annual128To32M3,
+       maxRelativeHandoffError:hierarchy.summary.maxRelativeHandoffError,
+       maxRelativeNestedBudgetError:hierarchy.summary.maxRelativeNestedBudgetError,
+       outer256KmInflowResolved:hierarchy.summary.outer256KmInflowResolved,
+       outer128KmInflowFrom256KmResolved:hierarchy.summary.outer128KmInflowFrom256KmResolved,
+       local32KmInflowFrom128KmResolved:hierarchy.summary.local32KmInflowFrom128KmResolved,
+       waterFromGlobal313KmGraphInjected:hierarchy.summary.waterFromGlobal313KmGraphInjected,
+       orographicForcingProvisional:hierarchy.summary.orographicForcingProvisional,
+       month:hierarchy.atMonth(data.month),
+       gates:hierarchy.gateReport(data.month).slice(0,40)
+     },
      globalCoupling:{
        revision:audit.revision,regionCount:audit.regionCount,
        crossRegionEdges:audit.crossRegionEdges,
@@ -91,7 +116,8 @@ self.addEventListener('message',({data})=>{
        outer128kmBoundaryOpen:h.summary.enclosingParentBoundaryStillOpen,
        childInflowM3:h.summary.annualChildInflowM3
      },
-     crossSection,anchorDirection:data.anchorDirection,
+     crossSection,anchorDirection:erosionAnchor,
+     wetReference:Boolean(data.wetReference),
      durationMs:Math.round(performance.now()-started)
    };
    self.postMessage({type:'erosionResult',...result});

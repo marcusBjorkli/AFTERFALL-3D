@@ -32,7 +32,7 @@ const port=Number(process.env.EARTHLAB_TEST_PORT||38748);
    assert.ok(api.active>0);
    assert.equal(api.pipeline?.erosion?.regionalIncisionPilotImplemented,true);
    assert.equal(api.pipeline?.erosion?.globallyApplied,false);
-   await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.requestErosionPilot());
+   await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.requestErosionPilot({wetReference:true}));
    await page.waitForFunction(()=>{
      const state=window.AFTERFALL_EARTH_LAB?.getErosionPilotStatus?.();
      return state?.state==='ready'||state?.state==='error';
@@ -41,14 +41,32 @@ const port=Number(process.env.EARTHLAB_TEST_PORT||38748);
      const a=window.AFTERFALL_EARTH_LAB;
      return {status:a.getErosionPilotStatus(),
        global:a.getGlobalHydrologyCoupling(),
+       regional:a.getRegionalHydrologyHandoff(),
        summary:a.getErosionPilotSummary(),
        cross:a.getErosionPilotCrossSection(),
        profile:a.profile(),
        fov:a.getFirstPersonCamera().verticalDegrees};
    });
    assert.equal(out.status.state,'ready',JSON.stringify(out.status));
-   assert.equal(out.summary.revision,'AF.EG.P1.5.1');
+   assert.equal(out.summary.revision,'AF.EG.P1.5.2');
    assert.equal(out.summary.integration,'H.5.2.1 nested monthly modeled discharge');
+   assert.equal(out.summary.hierarchicalRegionalFluxVerified,true);
+   assert.equal(out.regional.revision,'AF.HYDRO.HIERARCHICAL.P1.5.2');
+   assert.equal(out.regional.outerSpanKm,256);
+   assert.equal(out.regional.middleSpanKm,128);
+   assert.equal(out.regional.childSpanKm,32);
+   assert.ok(out.regional.outerPerimeterGateCount>0);
+   assert.equal(out.regional.outer128KmInflowFrom256KmResolved,true);
+   assert.equal(out.regional.local32KmInflowFrom128KmResolved,true);
+   assert.equal(out.regional.outer256KmInflowResolved,false);
+   assert.equal(out.regional.waterFromGlobal313KmGraphInjected,false);
+   assert.ok(out.regional.month.outerSuppliedM3>1e6,
+     'Wet reference must verify real 256km→128km modeled inlet flow');
+   assert.ok(out.regional.month.intermediateReceivedM3>1e6);
+   assert.ok(out.regional.gates.some(g=>g.modeledDischargeM3s>0));
+   assert.ok(out.regional.maxRelativeHandoffError<1e-9);
+   assert.ok(out.regional.maxRelativeNestedBudgetError<1e-9);
+   assert.ok(out.regional.gates.length>0);
    assert.equal(out.summary.planetaryGlobalFluxAuditVerified,true);
    assert.equal(out.summary.planetaryAuditRegions,96);
    assert.ok(out.global.globalWaterBudgetClosed);
@@ -72,11 +90,15 @@ const port=Number(process.env.EARTHLAB_TEST_PORT||38748);
    assert.equal(out.fov,55);
    assert.equal(out.profile.planet.radiusMeters,6371000);
    assert.deepEqual(errors,[]);
-   console.log('P1.5.1 GLOBAL HYDRO-EROSION WORKER PASS',JSON.stringify({
+   console.log('P1.5.2 HIERARCHICAL HYDRO-EROSION WORKER PASS',JSON.stringify({
      channelReaches:out.summary.channelReaches,incisedNodes:out.summary.incisedNodes,
      maxIncisionMeters:out.summary.maxIncisionMeters,
      sedimentBudgetRelativeError:out.summary.sedimentBudgetRelativeError,
      H521:out.summary.integration,globalRegions:out.global.regionCount,
+     outer256To128Gates:out.regional.outerPerimeterGateCount,
+     outerMonthlyM3:out.regional.month.outerSuppliedM3,
+     middleMonthlyM3:out.regional.month.intermediateReceivedM3,
+     inner32MonthlyM3:out.regional.month.inner32KmReceivedM3,
      globalCrossEdges:out.global.crossRegionEdges,
      maxRegionalError:out.global.month.maxRegionalRelativeError,
      globalWorldUnaffected:true,
