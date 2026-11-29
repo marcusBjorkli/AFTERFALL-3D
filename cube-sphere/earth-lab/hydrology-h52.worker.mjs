@@ -2,17 +2,18 @@
 import {buildCalibratedEarthHydrology} from './hydrology-calibration.mjs';
 import {buildMultiscaleHydrology} from './multiscale-hydrology-h52.mjs';
 import {buildInterregionalHydrology} from './interregional-hydrology-h521.mjs';
+import {buildLocalRiverCorridors} from './local-river-corridors-h522.mjs';
 let graph=null;
 const cache=new Map();
 self.addEventListener('message',({data})=>{
-  if(!['start','regional'].includes(data?.type))return;
-  const regional=data.type==='regional';
-  const resultType=regional?'regionalResult':'result';
-  const errorType=regional?'regionalError':'error';
-  const stageType=regional?'regionalStage':'stage';
+  if(!['start','regional','corridors'].includes(data?.type))return;
+  const regional=data.type==='regional',corridor=data.type==='corridors';
+  const resultType=corridor?'corridorResult':regional?'regionalResult':'result';
+  const errorType=corridor?'corridorError':regional?'regionalError':'error';
+  const stageType=corridor?'corridorStage':regional?'regionalStage':'stage';
   const identity=(Array.isArray(data.anchorDirection)?data.anchorDirection:[0,0,1])
     .map(v=>Number(v).toFixed(9)).join(':');
-  const key=data.type+':'+identity;
+  const key=data.type+':'+identity+(corridor?':'+(data.month??6):'');
   if(cache.has(key)){
     self.postMessage({type:resultType,...cache.get(key)});
     return;
@@ -28,9 +29,20 @@ self.addEventListener('message',({data})=>{
     }
     const opts={anchorDirection:data.anchorDirection,
       onStage:stage=>self.postMessage({type:stageType,stage})};
-    if(regional){
+    if(regional||corridor){
       self.postMessage({type:stageType,stage:'Kobler fire 64 km regioner på ett felles 128 km nett'});
       const h=buildInterregionalHydrology(graph,opts);
+      if(corridor){
+        self.postMessage({type:stageType,stage:'Nedskalerer konservativ vannføring til 250 m mottakere'});
+        const river=buildLocalRiverCorridors(h,{month:data.month??6,
+          minDischargeM3s:.08,maxEdges:1800,subdivision:4});
+        const payload={summary:river.summary,
+          corridors:river.corridors,anchorDirection:river.anchorDirection,
+          durationMs:Math.round(performance.now()-start)};
+        cache.set(key,payload);
+        self.postMessage({type:resultType,...payload});
+        return;
+      }
       const payload={
         summary:h.summary,
         months:h.months,

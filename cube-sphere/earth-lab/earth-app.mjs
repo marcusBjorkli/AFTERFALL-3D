@@ -18,6 +18,7 @@ import {PLANETARY_HYDROLOGY_REV,buildPlanetaryClimateHydrology} from './planetar
 import {planetaryFlowLineData} from './planetary-hydro-visual-h51.mjs';
 import {MULTISCALE_HYDROLOGY_REV} from './multiscale-hydrology-h52.mjs';
 import {INTERREGIONAL_REV} from './interregional-hydrology-h521.mjs';
+import {LOCAL_RIVER_REV} from './local-river-corridors-h522.mjs';
 import {pickGlobeTravelDestination,clickVsDrag} from './globe-travel.mjs';
 
 const $=id=>document.getElementById(id);
@@ -41,6 +42,8 @@ let planetHydrology=null,planetFlowOverlay=null,planetFlowShown=false;
 let planetFlowStats=null;
 let h52Worker=null,h52Result=null,h52Anchor=null;
 let h521Worker=null,h521Result=null,h521Anchor=null,h521ReferenceMode=false;
+let h522Worker=null,h522Result=null,h522Anchor=null,h522Overlay=null,h522Shown=false;
+let h522Status={state:'idle',stage:'Ikke startet',error:null};
 let h521Status={state:'idle',stage:'Ikke startet',error:null};
 let h52Status={state:'idle',stage:'Ikke startet',error:null};
 let coupled=null,coupledOverlay=null,coupledShown=false,guideStats=null,guideBuildMs=0;
@@ -136,7 +139,7 @@ function setClimateMonth(month){
   updateSeasonalLighting();
   updateClimateReadout();
   if(planetFlowShown)refreshPlanetFlowOverlay();
-  updateH52Display();updateH521Display();
+  updateH52Display();updateH521Display();updateH522Display();
   if(inspector.active&&inspector.mapView&&
     ['biome','flux'].includes(inspector.mapTheme))renderInspectionMap();
 }
@@ -309,6 +312,7 @@ function rebase(){
   const newDirection=directionFromTangent(frame,player.x,player.z);
   frame=createTangentFrame(newDirection);player.x=0;player.z=0;
   clearCoupledOverlay();
+  clearH522Overlay();
   clearTiles();planTiles();
 }
 function updatePlayer(dt){
@@ -515,6 +519,142 @@ function requestH52(){
     updateH52Display();
   }
   return {...h52Status};
+}
+
+function clearH522Overlay(){
+  if(!h522Overlay)return;
+  scene.remove(h522Overlay);
+  for(const line of h522Overlay.children){
+    line.geometry.dispose();
+    line.material.dispose();
+  }
+  h522Overlay=null;h522Shown=false;
+}
+function displayH522Overlay(data){
+  clearH522Overlay();
+  if(!data?.corridors?.length)return;
+  const sourceFrame=createTangentFrame(data.anchorDirection);
+  const groups=new Map([['main',[]],['tributary',[]],['headwater',[]]]);
+  // Curves are strictly topographic diagnostic centerlines at y+1.5m.
+  // DO NOT interpret these as real free surfaces or incised riverbeds.
+  for(const corridor of data.corridors){
+    const positions=groups.get(corridor.category)??groups.get('headwater');
+    for(let i=1;i<corridor.samples.length;i++){
+      for(const s of [corridor.samples[i-1],corridor.samples[i]]){
+        const dir=directionFromTangent(sourceFrame,s.x,s.z);
+        const [x,y,z]=worldToTangent(frame,dir,s.terrainY+1.5);
+        positions.push(x,y,z);
+      }
+    }
+  }
+  h522Overlay=new THREE.Group();
+  for(const [name,positions] of groups){
+    if(!positions.length)continue;
+    const geom=new THREE.BufferGeometry();
+    geom.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+    const color=name==='main'?0x00efff:name==='tributary'?0x32a4ec:0x82c2db;
+    const line=new THREE.LineSegments(geom,new THREE.LineBasicMaterial({
+      color,transparent:true,opacity:.92,depthTest:true
+    }));
+    line.frustumCulled=false;
+    h522Overlay.add(line);
+  }
+  scene.add(h522Overlay);
+  h522Shown=true;
+}
+function travelToLocalRiverCorridor(){
+  if(h522Status.state!=='ready'||!h522Result?.corridors?.length)
+    return {success:false,reason:'Ingen vannførende elvekorridor er beregnet her. Bruk globusreise til et våtere område først.'};
+  const origin=directionFromTangent(frame,player.x,player.z);
+  const sourceFrame=createTangentFrame(h522Result.anchorDirection);
+  let best=null,bestDistance=Infinity;
+  for(const c of h522Result.corridors){
+    const point=c.samples[0];
+    if(!(point.terrainY>0))continue;
+    const dir=directionFromTangent(sourceFrame,point.x,point.z);
+    const dot=origin.reduce((s,v,i)=>s+v*dir[i],0);
+    const distance=R*Math.acos(Math.min(1,Math.max(-1,dot)));
+    if(distance<bestDistance){bestDistance=distance;best={point,dir,segment:c};}
+  }
+  if(!best)return {success:false,reason:'Ingen trygg landbasert elvekorridor tilgjengelig'};
+  const selected=setGlobeSelection(best.dir);
+  if(!selected.valid)return {success:false,reason:selected.reason};
+  const travel=travelToSelectedGlobePoint();
+  if(!travel.success)return travel;
+  displayH522Overlay(h522Result);
+  updateH522Display();
+  notifyTravel('H.5.2.2: reiser til nærmeste beregnede elvekorridor');
+  return {...travel,selectedRiverFromNode:best.segment.from,
+    monthlyDischargeM3s:best.segment.dischargeM3s,distanceMeters:bestDistance,
+    note:'Utpekt diagnostisk dreneringslenke, ikke fysisk gravd elv'};
+}
+
+function updateH522Display(){
+  const output=$('h522Info');
+  if(!output)return;
+  output.hidden=h522Status.state==='idle';
+  if(h522Status.state==='error')
+    output.textContent='H.5.2.2 · Beregningsfeil: '+h522Status.error;
+  else if(h522Status.state==='running')
+    output.textContent='H.5.2.2 · '+h522Status.stage+
+      '\nBeregner centerlinjer i separat arbeidstråd.';
+  else if(h522Result){
+    const s=h522Result.summary;
+    output.textContent='H.5.2.2 · 250 m elvekorridorer / 62,5 m visualisering'+
+      '\nValgt måned: '+s.selectedMonth+
+      ' · '+s.renderedRiverEdges+' segmenter'+
+      ' · '+s.seamCrossings+' interne klyngepasseringer'+
+      '\nCa. '+s.drapedKilometers.toFixed(1)+' km diagnostiske elvekorridorer'+
+      (s.renderedRiverEdges===0?' · Ingen beregnet vannføring her; velg en våtere posisjon på globusen.':'')+
+      (s.displayClipped?' · visningen er begrenset til '+s.maxEdges:'')+
+      '\nVIKTIG: Topografisk visualisering – ingen fysisk vannflate, erosjon eller terrenginngrep.'+
+      (h522Shown?' · Visning: PÅ':' · Visning: AV');
+  }
+}
+function requestH522(){
+  if(h522Status.state==='running')return {...h522Status};
+  const anchor=directionFromTangent(frame,player.x,player.z);
+  const month=Number($('climateMonth').value);
+  if(h522Status.state==='ready'&&h522Result?.summary.selectedMonth===month&&
+     Array.isArray(h522Anchor)&&
+     anchor.reduce((s,v,i)=>s+v*h522Anchor[i],0)>1-1e-12){
+    if(h522Shown)clearH522Overlay();
+    else displayH522Overlay(h522Result);
+    updateH522Display();return {...h522Status,visible:h522Shown};
+  }
+  h522Anchor=anchor;
+  h522Status={state:'running',stage:'Starter detaljert elvekorridorberegning',error:null};
+  h522Result=null;clearH522Overlay();updateH522Display();
+  try{
+    h522Worker?.terminate();
+    h522Worker=new Worker(new URL('./hydrology-h52.worker.mjs',import.meta.url),
+      {type:'module'});
+    h522Worker.addEventListener('message',({data})=>{
+      if(data?.type==='corridorStage'){
+        h522Status={state:'running',stage:data.stage,error:null};
+      }else if(data?.type==='corridorResult'){
+        h522Result={summary:data.summary,corridors:data.corridors,
+          anchorDirection:data.anchorDirection,durationMs:data.durationMs};
+        h522Status={state:'ready',stage:'Elvekorridorer beregnet',error:null};
+        displayH522Overlay(h522Result);
+      }else if(data?.type==='corridorError'){
+        h522Status={state:'error',stage:'Beregning feilet',error:data.message};
+        $('error').textContent=data.message;
+      }
+      updateH522Display();
+    });
+    h522Worker.addEventListener('error',error=>{
+      h522Status={state:'error',stage:'Arbeidstråd feilet',
+        error:error.message??String(error)};
+      $('error').textContent=h522Status.error;
+      updateH522Display();
+    });
+    h522Worker.postMessage({type:'corridors',anchorDirection:anchor,month});
+  }catch(error){
+    h522Status={state:'error',stage:'Kunne ikke starte',error:String(error)};
+    updateH522Display();
+  }
+  return {...h522Status};
 }
 
 function updateH521Display(){
@@ -1053,6 +1193,9 @@ function inspectionStatus(){
     multiscaleHydrologyStatus:h52Status,
     interregionalHydrologyStatus:h521Status,
     interregionalHydrologySummary:h521Result?.summary??null,
+    localRiverCorridorRevision:LOCAL_RIVER_REV,
+    localRiverCorridorStatus:h522Status,
+    localRiverCorridorSummary:h522Result?.summary??null,
     multiscaleHydrologySummary:h52Result?.summary??null,
     mapSummary:hydroMapData?.summary??null,
     watershedSuperclusterRevision:WATERSHED_SUPERCLUSTER_REV,
@@ -1123,6 +1266,7 @@ function travelToSelectedGlobePoint(){
   player.verticalOffset=0;player.verticalSpeed=0;
   keys.clear();axes={x:0,z:0};stickDrag=null;lookDrag=null;
   clearCoupledOverlay();
+  clearH522Overlay();
   clearTiles();
   planTiles();
   travelLoading=true;
@@ -1273,6 +1417,8 @@ function initInput(){
   $('planetFlow').onclick=togglePlanetFlow;
   $('h52').onclick=requestH52;
   $('h521').onclick=requestH521;
+  $('h522').onclick=requestH522;
+  $('h522Travel').onclick=travelToLocalRiverCorridor;
   $('h521wet').onclick=()=>requestH521({anchorDirection:
     [0.26279416561381835,0.8409413299642188,-0.47302949810487305]});
   $('inspect').onclick=()=>setInspection(!inspector.active);
@@ -1477,6 +1623,10 @@ try{
     getPlanetaryHydrologySummary:()=>ensurePlanetHydrology().summary,
     requestMultiscaleHydrology:requestH52,
     requestInterregionalHydrology:requestH521,
+    requestLocalRiverCorridors:requestH522,
+    travelToLocalRiverCorridor,
+    getLocalRiverCorridorStatus:()=>({...h522Status,visible:h522Shown}),
+    getLocalRiverCorridorSummary:()=>h522Result?.summary??null,
     getInterregionalHydrologyStatus:()=>({...h521Status,referenceMode:h521ReferenceMode}),
     getInterregionalHydrologySummary:()=>h521Result?.summary??null,
     getInterregionalHydrologyMonth:(month=Number($('climateMonth').value))=>
