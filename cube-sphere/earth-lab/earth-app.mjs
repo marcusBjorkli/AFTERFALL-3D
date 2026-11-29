@@ -20,6 +20,8 @@ import {MULTISCALE_HYDROLOGY_REV} from './multiscale-hydrology-h52.mjs';
 import {INTERREGIONAL_REV} from './interregional-hydrology-h521.mjs';
 import {LOCAL_RIVER_REV} from './local-river-corridors-h522.mjs';
 import {pickGlobeTravelDestination,clickVsDrag} from './globe-travel.mjs';
+import {auditGenerationPipeline,pipelineContractCheck,WORLD_PIPELINE_REV} from './world-generation-pipeline.mjs';
+import {globeDisplayRadius,GLOBE_RELIEF_VISUAL_EXAGGERATION} from './globe-relief-preview.mjs';
 
 const $=id=>document.getElementById(id);
 const boot=window.AFTERFALL_LOADING;
@@ -44,6 +46,7 @@ let h52Worker=null,h52Result=null,h52Anchor=null;
 let h521Worker=null,h521Result=null,h521Anchor=null,h521ReferenceMode=false;
 let h522Worker=null,h522Result=null,h522Anchor=null,h522Overlay=null,h522Shown=false;
 let h522Status={state:'idle',stage:'Ikke startet',error:null};
+let pipelineAuditResult=null;
 let h521Status={state:'idle',stage:'Ikke startet',error:null};
 let h52Status={state:'idle',stage:'Ikke startet',error:null};
 let coupled=null,coupledOverlay=null,coupledShown=false,guideStats=null,guideBuildMs=0;
@@ -400,8 +403,13 @@ function globeGeometry(){
   for(let i=0;i<pos.count;i++){
     const d=new THREE.Vector3().fromBufferAttribute(pos,i).normalize();
     const h=terrainSample([d.x,d.y,d.z]).heightMeters;
+    // Display exaggeration ONLY. Physical R/terrain/collision are unchanged.
+    const radius=globeDisplayRadius(h);
+    pos.setXYZ(i,d.x*radius,d.y*radius,d.z*radius);
     const c=paint(h,[d.x,d.y,d.z],{orographic:true});cols[3*i]=c.r;cols[3*i+1]=c.g;cols[3*i+2]=c.b;
   }
+  pos.needsUpdate=true;
+  geom.computeVertexNormals();geom.computeBoundingSphere();
   geom.setAttribute('color',new THREE.BufferAttribute(cols,3));
   return geom;
 }
@@ -587,6 +595,32 @@ function travelToLocalRiverCorridor(){
   return {...travel,selectedRiverFromNode:best.segment.from,
     monthlyDischargeM3s:best.segment.dischargeM3s,distanceMeters:bestDistance,
     note:'Utpekt diagnostisk dreneringslenke, ikke fysisk gravd elv'};
+}
+
+function runPipelineAudit(){
+  try{
+    const origin=directionFromTangent(frame,player.x,player.z);
+    const report=auditGenerationPipeline({
+      anchorDirection:origin,spanMeters:8000,samplesPerSide:17,
+      hydrologySummary:h522Result?.summary??null
+    });
+    pipelineContractCheck(report);
+    pipelineAuditResult=report;
+    const t=report.terrain;
+    $('pipelineInfo').hidden=false;
+    $('pipelineInfo').textContent='Terrain → Erosion → River → Climate → Biome → Vegetation'+
+      '\n8 km lokal terrengprøve: '+t.minimumMeters.toFixed(1)+'–'+
+      t.maximumMeters.toFixed(1)+' m (variasjon '+t.elevationRangeMeters.toFixed(1)+' m)'+
+      '\nMaks lokal stigning: '+(100*t.maximumAbsoluteSlope).toFixed(1)+' %'+
+      '\nTerreng og kollisjon: felles kote. Erosjon: kontrakt, ikke fullført.'+
+      '\nElver: diagnostisk 250 m-nett. Vegetasjon: ikke implementert.'+
+      '\nGlobusform: visuell overhøyde ×'+GLOBE_RELIEF_VISUAL_EXAGGERATION+
+      ' (planetens fysiske høydemodell uendret).';
+    return report;
+  }catch(error){
+    $('error').textContent='Pipeline-kontroll: '+error.message;
+    throw error;
+  }
 }
 
 function updateH522Display(){
@@ -1399,6 +1433,7 @@ function initInput(){
   $('run').addEventListener('pointerdown',e=>{runTouch=true;e.currentTarget.setPointerCapture(e.pointerId)});
   for(const event of ['pointerup','pointercancel','lostpointercapture'])$('run').addEventListener(event,()=>runTouch=false);
   $('toggleGlobe').onclick=()=>setGlobe(!globe);
+  $('pipelineAudit').onclick=runPipelineAudit;
   $('globeTravelConfirm').onclick=travelToSelectedGlobePoint;
   $('planetViewMode').onchange=e=>setPlanetColorMode(e.target.value);
   $('climateMonth').oninput=e=>setClimateMonth(e.target.value);
@@ -1613,6 +1648,23 @@ try{
     renderer.setSize(innerWidth,innerHeight);
   });
   window.AFTERFALL_EARTH_LAB=Object.freeze({
+    getPipelineAudit:()=>pipelineAuditResult,
+    requestPipelineAudit:runPipelineAudit,
+    getGlobeReliefPreview:()=>{
+      const pos=globeMesh?.geometry?.getAttribute('position');
+      let minimumRadius=Infinity,maximumRadius=-Infinity;
+      if(pos)for(let i=0;i<pos.count;i++){
+        const r=Math.hypot(pos.getX(i),pos.getY(i),pos.getZ(i));
+        minimumRadius=Math.min(minimumRadius,r);
+        maximumRadius=Math.max(maximumRadius,r);
+      }
+      return {visualExaggeration:GLOBE_RELIEF_VISUAL_EXAGGERATION,
+        physicalEarthRadiusMeters:R,physicalElevationUnaffected:true,
+        sampledGlobeVertices:pos?.count??0,
+        minimumDisplayRadius:Number.isFinite(minimumRadius)?minimumRadius:null,
+        maximumDisplayRadius:Number.isFinite(maximumRadius)?maximumRadius:null,
+        radialReliefDisplayed:pos?maximumRadius-minimumRadius:null};
+    },
     getHydrologySummary:()=>hydro?{
       ...drainageSummary(hydro.drainage),calibration:calibratedSummary(hydro.drainage)
     }:null,

@@ -97,8 +97,14 @@ test('WC04: 16km I3 patch is an exact terrain subset, but its open edge is not a
   assert.equal(map.summary.gridNodes,129*129);
   assert.ok(model.summary.rawStreamCandidates>previous.riverEdges.length);
   assert.equal(map.summary.mappedReaches,model.riverEdges.length);
-  assert.equal(model.summary.mappedRiverReaches,0,
-    'Smooth actual lowland is not a validated valley in I4');
+  // P1 local topographic relief replaces the former globally smooth
+  // lowland assumption. Any mapped channel still must follow the SAME
+  // mass-conserving DAG, not a visually invented disconnected line.
+  assert.ok(model.summary.mappedRiverReaches>0,
+    'Detailed lowland relief should expose candidate convergent valleys');
+  assert.equal(model.summary.mappedRiverReaches,model.riverEdges.length);
+  for(const edge of model.riverEdges)
+    assert.equal(model.downstream[edge.from],edge.to);
 });
 test('WC05: invalid and disconnected models cannot pass boundary verification',()=>{
   assert.throws(()=>analyzeWatershedSupercluster(null));

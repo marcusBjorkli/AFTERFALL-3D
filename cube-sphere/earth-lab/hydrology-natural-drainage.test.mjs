@@ -16,25 +16,30 @@ const opts={
 const interior=e=>Math.min(8000-Math.abs(e.fromLocal.x),
   8000-Math.abs(e.fromLocal.z))>250;
 const real=buildCoupledRegionalHydrology(global,opts);
-test('ND01: open-boundary pilot does not fabricate channels along its box edge',()=>{
+test('ND01: real lowland relief retains open boundaries and routes channels through interior',()=>{
   const legacy=buildCoupledRegionalHydrology(global,{
     ...opts,outletPolicy:'topography-first',routingMode:'priority-tree'
   });
   assert.ok(legacy.riverEdges.length>100);
-  assert.equal(legacy.riverEdges.filter(interior).length,0,
-    'Baseline should reproduce the diagnosed boundary artifact');
+  // Detailed lowlands now contain real local relief. The previous test
+  // expectation of zero interior channels depended on a near-flat DEM.
+  assert.ok(legacy.riverEdges.filter(interior).length>100);
   assert.equal(real.summary.openBoundaryOutlets,true);
   assert.equal(real.summary.outletPolicy,'open-boundary');
   assert.equal(real.summary.routingMode,'steepest-filled');
   assert.equal(real.summary.exteriorTerminals,256);
   assert.equal(real.summary.internalSeamTerminals,0);
-  assert.equal(real.riverEdges.length,0,
-    'Do not force 4 km² river channels in this low-relief unchanneled patch');
+  assert.ok(real.riverEdges.length>100,
+    'Real detailed terrain should contain eligible interior drainage paths');
+  assert.ok(real.riverEdges.filter(interior).length/real.riverEdges.length>.7,
+    'Open boundary policy must not concentrate river candidates on tile edges');
+  for(const edge of real.riverEdges)
+    assert.equal(real.downstream[edge.from],edge.to);
   assert.equal(real.summary.catchmentMassRelativeError,0);
   const map=buildHydrologyAnalysisMap(real);
   assert.equal(map.summary.openBoundaryOutlets,true);
-  assert.equal(map.summary.mappedReaches,0);
-  assert.ok(map.summary.maxInteriorContributingAreaKm2<4);
+  assert.equal(map.summary.mappedReaches,real.riverEdges.length);
+  assert.ok(map.summary.maxInteriorContributingAreaKm2>4);
   assert.ok(map.contributingAreaKm2.some(area=>area>=.25));
 });
 test('ND02: physically sloping synthetic valley creates interior branching channels',()=>{
