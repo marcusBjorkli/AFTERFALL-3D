@@ -48,6 +48,8 @@ jobs:
         run: node --test cube-sphere/earth-lab/biome-calibration.test.mjs
       - name: B1.1 polar seasonal light direction and climate ice proxy
         run: node --test cube-sphere/earth-lab/polar-seasonal-lighting.test.mjs
+      - name: H5 climate-forced monthly runoff and cross-cluster mass conservation
+        run: node --test cube-sphere/earth-lab/climate-hydrology-h5.test.mjs
       - name: Windows-safe ES module HTTP server tests
         run: node --test scripts/earth-lab-server.test.cjs
 
