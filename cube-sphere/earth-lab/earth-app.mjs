@@ -13,7 +13,8 @@ import {HYDRO_MAP_REV,DEFAULT_MAP_LAYERS,buildHydrologyAnalysisMap,getHydrologyM
 import {WATERSHED_SUPERCLUSTER_REV,buildWatershedSupercluster} from './watershed-supercluster.mjs';
 import {CLIMATE_REVISION,BIOME_REVISION,AXIAL_TILT_DEGREES,climateSample,biomeRGB,BIOME_NAMES_NO} from './planet-climate-biomes.mjs';
 import {POLAR_LIGHT_REVISION,solarDirection,localLightEnvelope} from './polar-seasonal-lighting.mjs';
-import {CLIMATE_HYDROLOGY_REV,buildClimateHydrology} from './climate-hydrology-h5.mjs';
+import {CLIMATE_HYDROLOGY_REV} from './climate-hydrology-h5.mjs';
+import {WATERSHED_INFLOW_REV,buildNestedWatershedInflow} from './watershed-inflow-h51.mjs';
 
 const $=id=>document.getElementById(id);
 const boot=window.AFTERFALL_LOADING;
@@ -31,7 +32,8 @@ let built=0,disposed=0,maxBuildMs=0,pendingCollision=0,bootReady=false,diagnosti
 const moveDebug={keydown:0,updates:0,blockedSlope:0,blockedUnloaded:0,lastIncline:null,lastInput:null};
 let hydro=null,hydroOverlay=null,hydroShown=false,regionalHydro=null;
 let coupled=null,coupledOverlay=null,coupledShown=false,guideStats=null,guideBuildMs=0;
-let watershedConnectivity=null,climateHydrology=null,fluxMapMode='runoff';
+let watershedConnectivity=null,climateHydrology=null,nestedInflow=null,
+  fluxMapMode='runoff',fluxDomainKm=32,fluxDomainMapCache=new Map(),showH51Inlets=true;
 let hydroMapData=null,hydroMapSelected=null,lastMapRender=0,hydroMapLayout=null;
 let lastMapSignature='';
 const hydroMapLayers={...DEFAULT_MAP_LAYERS};
@@ -433,7 +435,8 @@ function clearCoupledOverlay(){
     scene.remove(coupledOverlay);
   }
   coupledOverlay=null;coupled=null;coupledShown=false;watershedConnectivity=null;
-  hydroMapData=null;hydroMapSelected=null;climateGridCache=null;climateHydrology=null;
+  hydroMapData=null;hydroMapSelected=null;climateGridCache=null;
+  climateHydrology=null;nestedInflow=null;fluxDomainMapCache.clear();
   $('coupled').textContent='Koblede regioner';
 }
 function ensureCoupledModel(){
@@ -459,8 +462,15 @@ function ensureCoupledModel(){
 }
 function ensureClimateHydrology(){
   const model=ensureCoupledModel();
-  if(!climateHydrology)
-    climateHydrology=buildClimateHydrology(model);
+  if(!climateHydrology){
+    // One shared anchor: upwind 512km -> 128km -> 32km local I4.
+    // Local water flux includes only FIRST-ENTRY outside catchment volume
+    // from adjacent larger grids; the 512km open boundary stays unknown.
+    nestedInflow=buildNestedWatershedInflow(hydro,{
+      localModel:model,anchorDirection:model.anchor
+    });
+    climateHydrology=nestedInflow.localClimate;
+  }
   return climateHydrology;
 }
 function makeInspectionMesh(vertices,color,order,opacity=1){
@@ -569,8 +579,29 @@ function renderClimateBiomeInspection(ctx,w,h,map){
     '\nDette er statistisk klimakart, IKKE fysisk vegetasjon, snø eller havis.';
   return layout;
 }
-function renderClimateFluxInspection(ctx,w,h,map){
-  const flux=ensureClimateHydrology();
+function selectedFluxDomain(){
+  ensureClimateHydrology();
+  if(fluxDomainKm===32)return {
+    model:coupled,flux:climateHydrology,spanKm:32,
+    boundary:nestedInflow.incoming32,map:hydroMapData
+  };
+  const parent=fluxDomainKm===128?nestedInflow.parent128:
+    fluxDomainKm===512?nestedInflow.parent512:
+    nestedInflow.parent2048;
+  let map=fluxDomainMapCache.get(fluxDomainKm);
+  if(!map){
+    map=buildHydrologyAnalysisMap(parent.model);
+    fluxDomainMapCache.set(fluxDomainKm,map);
+  }
+  return {
+    model:parent.model,flux:parent.climate,spanKm:fluxDomainKm,map,
+    boundary:fluxDomainKm===128?nestedInflow.incoming128:
+      fluxDomainKm===512?nestedInflow.incoming512:null
+  };
+}
+function renderClimateFluxInspection(ctx,w,h,ignoredLocalMap){
+  const domain=selectedFluxDomain();
+  const {model,flux,map,spanKm,boundary}=domain;
   const month=Number($('climateMonth').value);
   const m=month-1,layout=mapLayout(w,h,map,inspector),
     values=fluxMapMode==='runoff'?flux.localRunoffMm[m]:
@@ -606,6 +637,40 @@ function renderClimateFluxInspection(ctx,w,h,map){
       (k<2?-1:1)*map.half*.5);
     ctx.fillText('K'+k,point.x,point.y);
   }
+  if(spanKm>32){
+    // The actual embedded child footprint, not a fabricated watershed
+    // boundary. This makes 2048→512→128→32 resolution tiers readable.
+    const innerHalf=spanKm*1000/8;
+    const nw=layout.project(-innerHalf,innerHalf),
+      se=layout.project(innerHalf,-innerHalf);
+    ctx.strokeStyle='#f8d575';ctx.lineWidth=2.4;
+    ctx.setLineDash([5,4]);
+    ctx.strokeRect(nw.x,nw.y,se.x-nw.x,se.y-nw.y);
+    ctx.setLineDash([]);
+    ctx.textAlign='center';ctx.fillStyle='#fff0ba';
+    ctx.font='bold 12px system-ui';
+    ctx.fillText('Neste modell: '+(spanKm/4)+' km',
+      (nw.x+se.x)/2,nw.y-6);
+  }
+  if(showH51Inlets&&nestedInflow){
+    // Only first-contact ports matched to real shared border node IDs.
+    // Pale rings = potential coarse receiver crossing, cyan = modeled
+    // nonzero monthly inflow. Rings are NOT physical river geometry.
+    const existing=new Map();
+    for(const port of (boundary?.incomingPorts??[])){
+      if(!existing.has(port.childBoundaryNode))
+        existing.set(port.childBoundaryNode,0);
+      existing.set(port.childBoundaryNode,
+        existing.get(port.childBoundaryNode)+port.monthlyModeledDischargeM3s[m]);
+    }
+    for(const [nodeId,rate] of existing){
+      const node=map.nodes[nodeId],p=layout.project(node.local.x,node.local.z);
+      ctx.beginPath();ctx.arc(p.x,p.y,rate>0?6:3.5,0,2*Math.PI);
+      ctx.strokeStyle=rate>0?'#43f4ff':'#faf4ae66';
+      ctx.lineWidth=rate>0?2.4:1;ctx.stroke();
+      if(rate>0){ctx.fillStyle='#49ecff77';ctx.fill()}
+    }
+  }
   if(hydroMapSelected){
     const marker=layout.project(hydroMapSelected.x,hydroMapSelected.z);
     ctx.beginPath();ctx.arc(marker.x,marker.y,9,0,2*Math.PI);
@@ -614,7 +679,7 @@ function renderClimateFluxInspection(ctx,w,h,map){
   const annual=flux.summary,monthly=flux.monthSummaries[m],
     million=x=>(x/1e6).toFixed(2);
   $('mapStats').textContent=
-    'H.5 · KLIMASTYRT HYDROLOGI · 32 × 32 km'+
+    'H.5.1 · '+spanKm+' × '+spanKm+' km · HIERARKISK TILRENNING · 2048 → 512 → 128 → 32 km'+
     '\nMåned: '+$('climateMonthText').textContent+
     ' · visning: '+(fluxMapMode==='runoff'?'lokal avrenning mm/måned':
       'modellert nedstrøms vannmengde m³/s')+
@@ -627,10 +692,19 @@ function renderClimateFluxInspection(ctx,w,h,map){
     '\nMånedens beregnede utløp: '+
       monthly.openBoundaryDischargeM3s.toFixed(3)+' m³/s (summert over åpne kanter)'+
     '\nVannbalansefeil: '+annual.relativeBudgetError.toExponential(1)+
-      ' · '+watershedConnectivity.summary.crossClusterRunoffLinks+
-      ' eksisterende klyngepasseringer'+
-    (max===0?'\nIngen lokal vanntransport i valgt måned: høy fordampning eller snølagring.':'')+
-    '\nIKKE målt vannføring. Utenfor 32 km er tilsig ukjent. Ingen fysiske elver/vannflater.';
+      (spanKm===32?' · '+watershedConnectivity.summary.crossClusterRunoffLinks+
+      ' eksisterende 16km-klyngepasseringer':' · modellert i grovere rutenett')+
+    (max===0?'\nIngen beregnet vannmengde i dette kartlaget/denne måneden.':'')+
+    '\n2048→512 km: '+(nestedInflow.incoming512.annualIncomingM3/1e6).toFixed(2)+' mill. m³/år'+
+    '\n512→128 km: '+(nestedInflow.incoming128.annualIncomingM3/1e6).toFixed(2)+
+      ' mill. m³/år · 128→32 km: '+(nestedInflow.incoming32.annualIncomingM3/1e6).toFixed(2)+' mill. m³/år'+
+    '\nTilrenning til VALGT område ('+spanKm+' km): '+
+      (boundary?boundary.monthSummaries[m].incomingM3s.toFixed(3)+' m³/s':'ikke kjent utenfor 2048 km')+
+      ' · kartlagte innløpsforbindelser: '+(boundary?.mappedEntries??0)+
+      ' (aktive: '+(boundary?.activeAnnualIncomingPorts??0)+')'+
+    '\nVannbalanse inkluderer KUN ekstern førstegangstilrenning, ikke dobbeltregnet lokal nedbør.'+
+    '\nÅPEN yttergrense ved 2048 km: tilsig fra resten av planeten er fortsatt ukjent.'+
+    '\nIKKE målt vannføring; ingen fysiske elver/vannflater.';
   return layout;
 }
 function setInspectionMapTheme(theme){
@@ -751,6 +825,9 @@ function setInspection(flag){
     $('inspect').textContent='🔎 Inspeksjonsmodus';
     $('coupled').textContent=coupledShown?'Skjul regionalt nett':'Koblede regioner';
     document.body.classList.remove('is-inspecting');
+    document.body.classList.remove('is-map-focus');
+    $('inspectFocus').setAttribute('aria-pressed','false');
+    $('inspectFocus').textContent='◱ Kartfokus (skjul venstre panel)';
     $('coupled').disabled=false;
     keys.clear();
     planTiles();
@@ -776,6 +853,8 @@ function inspectionStatus(){
     biomeRevision:BIOME_REVISION,
     climateHydrologyRevision:CLIMATE_HYDROLOGY_REV,
     climateHydrologySummary:climateHydrology?.summary??null,
+    watershedInflowRevision:WATERSHED_INFLOW_REV,
+    watershedInflowSummary:nestedInflow?.summary??null,
     mapSummary:hydroMapData?.summary??null,
     watershedSuperclusterRevision:WATERSHED_SUPERCLUSTER_REV,
     watershedConnectivity:watershedConnectivity?.summary??null,
@@ -903,10 +982,23 @@ function initInput(){
   setSolarHour(12);
   $('wire').onclick=()=>{wire=!wire;terrainMat.wireframe=wire};
   $('inspect').onclick=()=>setInspection(!inspector.active);
+  $('inspectFocus').onclick=()=>{
+    const focused=document.body.classList.toggle('is-map-focus');
+    $('inspectFocus').setAttribute('aria-pressed',String(focused));
+    $('inspectFocus').textContent=focused?
+      '▣ Vis venstre panel':'◱ Kartfokus (skjul venstre panel)';
+  };
   $('inspectMap').onclick=()=>setInspectionMapTheme('hydrology');
   $('inspectClimate').onclick=()=>setInspectionMapTheme('biome');
   $('inspectFlux').onclick=()=>setInspectionMapTheme('flux');
   $('fluxMapMode').onchange=e=>{fluxMapMode=e.target.value;renderInspectionMap()};
+  $('fluxDomain').onchange=e=>{
+    fluxDomainKm=Number(e.target.value);
+    hydroMapSelected=null;
+    inspector.x=0;inspector.z=0;
+    renderInspectionMap();
+  };
+  $('showH51Inlets').onchange=e=>{showH51Inlets=e.target.checked;renderInspectionMap()};
   $('inspect3D').onclick=()=>setInspectionMapView(false);
   for(const checkbox of document.querySelectorAll('#mapLayerControls input[data-layer]')){
     checkbox.checked=Boolean(hydroMapLayers[checkbox.dataset.layer]);
@@ -928,7 +1020,8 @@ function initInput(){
     const dx=e.clientX-mapDrag.sx,dy=e.clientY-mapDrag.sy;
     if(Math.hypot(dx,dy)>5)mapDrag.moved=true;
     if(!mapDrag.moved)return;
-    const limit=hydroMapData?.half-1200||6900;
+    const map=inspector.mapTheme==='flux'?selectedFluxDomain().map:hydroMapData;
+    const limit=Math.max(150,map?.half-1200||6900);
     inspector.x=THREE.MathUtils.clamp(mapDrag.startX-dx/hydroMapLayout.scale,-limit,limit);
     inspector.z=THREE.MathUtils.clamp(mapDrag.startZ+dy/hydroMapLayout.scale,-limit,limit);
     renderInspectionMap();e.preventDefault();
@@ -937,23 +1030,27 @@ function initInput(){
     if(!mapDrag||mapDrag.id!==e.pointerId)return;
     if(!mapDrag.moved&&hydroMapLayout){
       const p=hydroMapLayout.unproject(e.clientX,e.clientY);
-      const node=getHydrologyMapNode(hydroMapData,p.x,p.z);
+      const active=inspector.mapTheme==='flux'?selectedFluxDomain():null;
+      const node=getHydrologyMapNode(active?.map??hydroMapData,p.x,p.z);
       if(node.withinMap){
         hydroMapSelected=node;
-        const cell=ensureCoupledModel().nodes[node.id];
+        const selectedModel=active?.model??ensureCoupledModel();
+        const selectedClimate=active?.flux??null;
+        const cell=selectedModel.nodes[node.id];
         const clusterNo=node.x<0?(node.z<0?0:2):(node.z<0?1:3);
         const climate=climateSample(cell.direction,{dayOfYear:climateDay,
           terrain:{heightMeters:node.elevationMeters,land:node.elevationMeters>=0}});
         $('mapProbe').textContent='Klynge K'+clusterNo+' · punkt '+node.id+
           ' · kote '+node.elevationMeters.toFixed(2)+' m'+
-          ' · nedbørfelt '+(ensureCoupledModel().landAreaM2[node.id]/1e6).toFixed(2)+' km²'+
+          ' · nedbørfelt '+(selectedModel.landAreaM2[node.id]/1e6).toFixed(2)+' km²'+
+          (active?' · beregningsområde '+active.spanKm+' km':'')+
           ' · utløpsnode '+node.outletNodeId+
           ' (modellert bidrag, ikke vannføring)'+
           '\nBiom: '+climate.biomeName+' · T '+climate.monthlyTemperatureC.toFixed(1)+
           ' °C · P '+climate.annualPrecipitationMm.toFixed(0)+' mm/år'+
           (inspector.mapTheme==='flux'?
-            '\nH.5: '+ensureClimateHydrology().atNode(node.id,Number($('climateMonth').value)).localEffectiveRunoffMm.toFixed(2)+
-            ' mm lokal avrenning; '+ensureClimateHydrology().atNode(node.id,Number($('climateMonth').value)).routedDischargeM3s.toFixed(4)+
+            '\nH.5.1: '+selectedClimate.atNode(node.id,Number($('climateMonth').value)).localEffectiveRunoffMm.toFixed(2)+
+            ' mm lokal avrenning; '+selectedClimate.atNode(node.id,Number($('climateMonth').value)).routedDischargeM3s.toFixed(4)+
             ' m³/s beregnet oppstrøms vanntransport (ikke målt).':'');
         renderInspectionMap();
       }
@@ -1093,6 +1190,12 @@ try{
     getCoupledHydrologySummary:()=>coupled?summarizeCoupling(coupled):null,
     getWatershedConnectivity:()=>watershedConnectivity?.summary??null,
     getClimateHydrologySummary:()=>ensureClimateHydrology().summary,
+    getNestedWatershedSummary:()=>{
+      ensureClimateHydrology();return nestedInflow.summary;
+    },
+    getNestedWatershedPorts:(month=Number($('climateMonth').value),level='local')=>{
+      ensureClimateHydrology();return nestedInflow.getMonthlyBoundaryPorts(month,level);
+    },
     getClimateHydrologyProbe:(nodeId,month=Number($('climateMonth').value))=>
       ensureClimateHydrology().atNode(nodeId,month),
     getClimateHydrologyTransfers:(month=Number($('climateMonth').value))=>

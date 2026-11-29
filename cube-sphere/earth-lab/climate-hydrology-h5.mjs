@@ -1,8 +1,8 @@
-/* AFTERFALL H.5 — preliminary climate-driven freshwater budget on the
- * existing I4 32km shared receiver tree. Adds estimated local runoff and
- * routed monthly discharge equivalents without changing stream geometry.
- * Climate values are heuristics: NO observed rainfall, real river discharge,
- * calibrated groundwater, upstream water beyond the 32km parent, or ocean model.
+/* AFTERFALL H.5 — preliminary climate-driven freshwater budget on a
+ * shared receiver tree. H.5.1 adds optional separately tracked inflows from
+ * hierarchically nested larger catchments; no changes to stream geometry.
+ * Climate values are heuristics: NO observed rainfall, measured discharge,
+ * calibrated groundwater, global complete inflow, or dynamic ocean model.
  */
 import {climateSample} from './planet-climate-biomes.mjs';
 export const CLIMATE_HYDROLOGY_REV='A.3.9.1.3.4.3.H.5';
@@ -45,6 +45,7 @@ export function buildClimateHydrology(model,{
   climateAt=null,spinupYears=3,
   fastRunoffFraction=.40,soilReleaseFraction=.21,
   meltFactorMmPerDegreeMonth=23,
+  monthlyExternalInflowM3s=null,
   // real catchment can have seasonal abstractions; these are declared
   // provisional reservoir coefficients, not field-measured estimates.
 }={}){
@@ -59,6 +60,15 @@ export function buildClimateHydrology(model,{
     throw RangeError('Invalid reservoir coefficients');
 
   const nodes=model.nodes,n=nodes.length,land=new Uint8Array(n);
+  if(monthlyExternalInflowM3s!==null){
+    if(!Array.isArray(monthlyExternalInflowM3s)||monthlyExternalInflowM3s.length!==12)
+      throw RangeError('External input must have exactly twelve monthly grids');
+    for(const rates of monthlyExternalInflowM3s){
+      if(!rates||rates.length!==n)throw RangeError('External grid does not match node count');
+      for(const rate of rates)if(!Number.isFinite(rate)||rate<0)
+        throw RangeError('Negative or nonfinite external water input');
+    }
+  }
   const precip=Array.from({length:12},()=>new Float64Array(n));
   const temp=Array.from({length:12},()=>new Float64Array(n));
   const pet=Array.from({length:12},()=>new Float64Array(n));
@@ -90,6 +100,7 @@ export function buildClimateHydrology(model,{
   const monthlyPrecipitationM3=new Float64Array(12),
     monthlyEvapM3=new Float64Array(12),
     monthlyLocalRunoffM3=new Float64Array(12),
+    monthlyExternalInflowM3=new Float64Array(12),
     monthlyTerminalRunoffM3=new Float64Array(12),
     monthlySnowStorageM3=new Float64Array(12),
     monthlySoilStorageM3=new Float64Array(12);
@@ -134,6 +145,12 @@ export function buildClimateHydrology(model,{
         monthlySoilStorageM3[m]+=soilStore[i]*areaM3perMm;
       }
       if(!final)continue;
+      if(monthlyExternalInflowM3s){
+        for(let i=0;i<n;i++){
+          rates[i]+=monthlyExternalInflowM3s[m][i];
+          monthlyExternalInflowM3[m]+=monthlyExternalInflowM3s[m][i]*seconds;
+        }
+      }
       // Visit order in I4 is ascending hydraulic spill elevation;
       // a receiver always comes before its source. Reverse to accumulate
       // local source runoff into continuous downstream flow.
@@ -143,8 +160,9 @@ export function buildClimateHydrology(model,{
       }
       for(const id of model.terminalIds)
         monthlyTerminalRunoffM3[m]+=rates[id]*seconds;
-      const error=Math.abs(monthlyTerminalRunoffM3[m]-monthlyLocalRunoffM3[m]);
-      if(error>Math.max(1e-6,monthlyLocalRunoffM3[m]*1e-10))
+      const due=monthlyLocalRunoffM3[m]+monthlyExternalInflowM3[m];
+      const error=Math.abs(monthlyTerminalRunoffM3[m]-due);
+      if(error>Math.max(1e-6,due*1e-10))
         throw Error('H5 receiver-graph water conservation failed');
     }
   }
@@ -152,13 +170,14 @@ export function buildClimateHydrology(model,{
     evapotranspirationM3=total(monthlyEvapM3),
     annualRunoffM3=total(monthlyLocalRunoffM3),
     terminalRunoffM3=total(monthlyTerminalRunoffM3),
+    externalInflowM3=total(monthlyExternalInflowM3),
     finalSnowM3=monthlySnowStorageM3[11],
     finalSoilM3=monthlySoilStorageM3[11],
     deltaStorageM3=finalSnowM3+finalSoilM3-initialSnowM3-initialSoilM3;
-  const storageResidualM3=precipitationM3-evapotranspirationM3-
+  const storageResidualM3=precipitationM3+externalInflowM3-evapotranspirationM3-
     terminalRunoffM3-deltaStorageM3;
   const relativeBudgetError=Math.abs(storageResidualM3)/
-    Math.max(1,precipitationM3);
+    Math.max(1,precipitationM3+externalInflowM3);
   if(relativeBudgetError>1e-10)
     throw Error('H5 catchment climate water budget not conserved');
   const monthSummaries=MONTH_DAYS.map((days,m)=>{
@@ -169,6 +188,7 @@ export function buildClimateHydrology(model,{
       precipitationM3:monthlyPrecipitationM3[m],
       evaporationM3:monthlyEvapM3[m],
       generatedRunoffM3:monthlyLocalRunoffM3[m],
+      incomingExternalM3:monthlyExternalInflowM3[m],
       terminalRunoffM3:monthlyTerminalRunoffM3[m],
       openBoundaryDischargeM3s:monthlyTerminalRunoffM3[m]/(days*SEC),
       maxNodeDischargeM3s,
@@ -183,23 +203,24 @@ export function buildClimateHydrology(model,{
       model.summary.regionsPerSide/1000,
     cellMeters:model.summary.cellMeters,
     openBoundary:true,externalIncomingFluxKnown:false,
+    externalInflowFromNestedParentModeled:monthlyExternalInflowM3s!==null,
     areaContributingKm2:landAreaM2/1e6,
     spinupYears,fastRunoffFraction,soilReleaseFraction,
     meltFactorMmPerDegreeMonth,
     precipitationM3,evapotranspirationM3,annualRunoffM3,
-    terminalRunoffM3,deltaStorageM3,relativeBudgetError,
+    terminalRunoffM3,externalInflowM3,deltaStorageM3,relativeBudgetError,
     annualRainMm:landAreaM2?precipitationM3/(landAreaM2*.001):0,
     annualRunoffMm:landAreaM2?annualRunoffM3/(landAreaM2*.001):0,
     monthSummaries,
     classifiedRiverReaches:model.riverEdges.length,
     physicalWaterSurfaces:false,
     flowIsModeledNotMeasured:true,
-    caveat:'Estimated internally generated monthly runoff only; no inflow beyond open 32km boundary, no calibrated discharge, riverbeds or water surfaces.'
+    caveat:'Modelled monthly runoff plus optional nested-parent incoming flux. Exterior beyond largest computed parent remains unknown; no measured discharge, riverbed or water meshes.'
   };
   return {revision:CLIMATE_HYDROLOGY_REV,summary,
     monthSummaries,localRunoffMm,monthlyDischargeM3s,
     monthlyPrecipitationM3,monthlyEvapM3,
-    monthlyLocalRunoffM3,monthlyTerminalRunoffM3,
+    monthlyLocalRunoffM3,monthlyExternalInflowM3,monthlyTerminalRunoffM3,
     snowStorageM3:monthlySnowStorageM3,soilStorageM3:monthlySoilStorageM3,
     precipitationMm:precip,temperatureC:temp,
     sourceNodes:n,landAreaM2,
@@ -227,6 +248,7 @@ export function buildClimateHydrology(model,{
         temperatureC:temp[m][nodeId],
         localEffectiveRunoffMm:localRunoffMm[m][nodeId],
         routedDischargeM3s:monthlyDischargeM3s[m][nodeId],
+        modeledExternalInflowM3s:monthlyExternalInflowM3s?.[m]?.[nodeId]??0,
         contributionFromOutsideParentKnown:false,
         physicalWaterMeshes:false
       };
