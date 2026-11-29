@@ -134,7 +134,8 @@ test('HG05: coupled solver bounds memory and rejects missing global graph or non
     {cellMeters:0},{regionSizeMeters:6000,cellMeters:700},
     {regionSizeMeters:16000,cellMeters:100,regionsPerSide:4},
     {minStreamLandCells:1},{tributaryCells:3,mainstemCells:2},
-    {lakeMinDepthMeters:-1},{heightAt:()=>NaN},{anchorDirection:[0,0,0]}
+    {lakeMinDepthMeters:-1},{heightAt:()=>NaN},{anchorDirection:[0,0,0]},
+    {outletPolicy:'unsupported'}
   ]) assert.throws(()=>buildCoupledRegionalHydrology(global,opts),JSON.stringify(opts));
 });
 
