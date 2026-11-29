@@ -34,6 +34,14 @@ const port=Number(process.env.EARTHLAB_TEST_PORT||8765);
    assert.equal(before.mountains.highestSummit.id,'M0-APEX');
    assert.ok(before.globe.sampledGlobeVertices>1000);
    assert.ok(before.globe.radialReliefDisplayed>0);
+   const globeFocus=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.focusHighestSummitOnGlobe());
+   assert.equal(globeFocus.success,true);
+   assert.ok(Math.abs(globeFocus.summitElevationMeters-8848.86)<150);
+   assert.equal(globeFocus.markerPhysical,true);
+   const output=path.resolve(process.cwd(),'diagnostic-output');
+   fs.mkdirSync(output,{recursive:true});
+   await page.waitForTimeout(500);
+   await page.screenshot({path:path.join(output,'mountain-p12-globe.png')});
    const result=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.travelToNextMountainView());
    assert.equal(result.success,true,JSON.stringify(result));
    await page.waitForFunction(()=>{
@@ -47,12 +55,36 @@ const port=Number(process.env.EARTHLAB_TEST_PORT||8765);
    }));
    assert.equal(after.mountain.state,'arrived');
    assert.ok(after.ground.ground!==null);
+   const close=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.travelToHighestSummitView());
+   assert.equal(close.success,true,JSON.stringify(close));
+   assert.ok(close.distanceFromSummitMeters<18100);
+   await page.waitForFunction(()=>{
+     const s=window.AFTERFALL_EARTH_LAB.getMountainViewStatus();
+     return s.state==='arrived'||s.state==='error';
+   },null,{timeout:90000});
+   await page.waitForFunction(()=>window.AFTERFALL_EARTH_LAB.getStreaming().pending===0,
+     null,{timeout:90000});
+   await page.waitForTimeout(600);
+   await page.screenshot({path:path.join(output,'mountain-p12-firstperson.png')});
+   const closeResult=await page.evaluate(()=>({
+     mountain:window.AFTERFALL_EARTH_LAB.getMountainViewStatus(),
+     ground:window.AFTERFALL_EARTH_LAB.probeGround(0,0),
+     player:window.AFTERFALL_EARTH_LAB.getPlayer()
+   }));
+   assert.equal(closeResult.mountain.state,'arrived');
+   assert.ok(closeResult.ground.ground!==null);
+   assert.ok(Math.abs(closeResult.ground.ground.y-closeResult.ground.analytic)<3,
+     'Physical collision and analytic height differ');
    assert.deepEqual(errors,[]);
    console.log('P1.2 browser mountain smoke PASS',JSON.stringify({
      maxGlobeRadius:before.globe.maximumDisplayRadius,
      physicalElevationLimit:before.mountains.maximumPhysicalElevationMeters,
      mountain:after.mountain.massifId,
-     distanceMeters:after.mountain.distanceFromMassifMeters
+     distanceMeters:after.mountain.distanceFromMassifMeters,
+     summitMeters:globeFocus.summitElevationMeters,
+     viewDistanceMeters:closeResult.mountain.distanceFromSummitMeters,
+     nearSlope:closeResult.mountain.viewpointSlope,
+     screenshots:['mountain-p12-globe.png','mountain-p12-firstperson.png']
    }));
  } finally {await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});

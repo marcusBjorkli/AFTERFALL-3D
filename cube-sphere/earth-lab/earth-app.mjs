@@ -23,6 +23,7 @@ import {pickGlobeTravelDestination,clickVsDrag} from './globe-travel.mjs';
 import {auditGenerationPipeline,pipelineContractCheck,WORLD_PIPELINE_REV} from './world-generation-pipeline.mjs';
 import {globeDisplayRadius,GLOBE_RELIEF_VISUAL_EXAGGERATION} from './globe-relief-preview.mjs';
 import {mountainStructureDiagnostics,MOUNTAIN_GENERATOR_REV} from './mountain-generator.mjs';
+import {inspectHighestSummit,selectHighestSummitView,MOUNTAIN_VISUAL_REV} from './mountain-visual-inspection.mjs';
 
 const $=id=>document.getElementById(id);
 const boot=window.AFTERFALL_LOADING;
@@ -394,7 +395,12 @@ function updateInspectionCamera(dt){
 function updateCamera(){
   if(globe)return;
   const foot=findGround(player.x,player.z);
-  const y=(foot?.y??analyticGround(player.x,player.z))+1.72+player.verticalOffset;
+  const groundY=foot?.y??analyticGround(player.x,player.z);
+  const y=groundY+1.72+player.verticalOffset;
+  // Thin high-altitude air reveals distant real mountain geometry. This
+  // only changes atmospheric visibility, never terrain or collision.
+  if(defaultFog)defaultFog.density=THREE.MathUtils.lerp(.00020,.000025,
+    THREE.MathUtils.smoothstep(groundY,2800,7400));
   camera.position.set(player.x,y,player.z);
   const cp=Math.cos(player.pitch);
   camera.lookAt(camera.position.x+Math.sin(player.yaw)*cp,
@@ -600,6 +606,63 @@ function travelToLocalRiverCorridor(){
   return {...travel,selectedRiverFromNode:best.segment.from,
     monthlyDischargeM3s:best.segment.dischargeM3s,distanceMeters:bestDistance,
     note:'Utpekt diagnostisk dreneringslenke, ikke fysisk gravd elv'};
+}
+
+function focusHighestSummitOnGlobe(){
+  const summit=inspectHighestSummit();
+  // Focus the genuine summit location, not a separately rendered fake peak.
+  globeRot=Math.atan2(summit.direction[0],summit.direction[2]);
+  globeLat=Math.asin(summit.direction[1]);
+  if(!globe)setGlobe(true);
+  const selected=setGlobeSelection(summit.direction);
+  mountainViewStatus={
+    state:'globe',massifId:summit.mainMassifId,
+    summitElevationMeters:summit.heightMeters,
+    referenceMeters:summit.referenceMeters,
+    mountainGeneratorRevision:MOUNTAIN_GENERATOR_REV,
+    mountainVisualRevision:MOUNTAIN_VISUAL_REV,
+    message:'Globus: høyeste målte topp · kote '+summit.heightMeters.toFixed(0)+
+      ' m · referanse '+summit.referenceMeters.toFixed(0)+' m'
+  };
+  if($('mountainInfo')){
+    $('mountainInfo').hidden=false;
+    $('mountainInfo').textContent=mountainViewStatus.message;
+  }
+  return {success:selected.valid,...mountainViewStatus,
+    markerPhysical:true,globalMeshUsesVisualExaggeration:true};
+}
+function travelToHighestSummitView(){
+  const view=selectHighestSummitView();
+  if(!view.success){
+    mountainViewStatus={state:'error',message:view.reason};
+    return {success:false,...mountainViewStatus};
+  }
+  const selected=setGlobeSelection(view.direction);
+  if(!selected.valid)return {success:false,reason:selected.reason};
+  const result=travelToSelectedGlobePoint();
+  if(!result.success)return result;
+  player.yaw=view.yaw;
+  player.pitch=view.pitch;
+  mountainViewStatus={
+    state:'loading',massifId:view.mainMassifId,
+    mountainGeneratorRevision:MOUNTAIN_GENERATOR_REV,
+    mountainVisualRevision:MOUNTAIN_VISUAL_REV,
+    viewpointElevationMeters:view.viewpointElevationMeters,
+    summitElevationMeters:view.summitElevationMeters,
+    referenceMeters:view.referenceMeters,
+    distanceFromSummitMeters:view.distanceToSummitMeters,
+    viewpointSlope:view.slope,
+    actualLineOfSightValidated:false,
+    message:'Laster nærutsikt M0 · topp '+view.summitElevationMeters.toFixed(0)+
+      ' m · avstand '+(view.distanceToSummitMeters/1000).toFixed(1)+
+      ' km · utsiktskote '+view.viewpointElevationMeters.toFixed(0)+' m'
+  };
+  if($('mountainInfo')){
+    $('mountainInfo').hidden=false;
+    $('mountainInfo').textContent=mountainViewStatus.message;
+  }
+  notifyTravel(mountainViewStatus.message);
+  return {success:true,...mountainViewStatus};
 }
 
 function travelToNextMountainView(){
@@ -1321,7 +1384,7 @@ function setGlobeSelection(direction){
     globeScene.add(globePin);
   }
   if(globePin){
-    globePin.position.set(...selected.direction.map(v=>v*3.095));
+    globePin.position.set(...selected.direction.map(v=>v*(globeDisplayRadius(selected.elevationMeters)+.046)));
     globePin.material.color.setHex(selected.valid?0x55ffe1:0xff7664);
     globePin.visible=globe;
   }
@@ -1501,6 +1564,8 @@ function initInput(){
   $('toggleGlobe').onclick=()=>setGlobe(!globe);
   $('pipelineAudit').onclick=runPipelineAudit;
   $('mountainNext').onclick=travelToNextMountainView;
+  $('mountainPeakGlobe').onclick=focusHighestSummitOnGlobe;
+  $('mountainPeakView').onclick=travelToHighestSummitView;
   $('globeTravelConfirm').onclick=travelToSelectedGlobePoint;
   $('planetViewMode').onchange=e=>setPlanetColorMode(e.target.value);
   $('climateMonth').oninput=e=>setClimateMonth(e.target.value);
@@ -1718,6 +1783,9 @@ try{
     getPipelineAudit:()=>pipelineAuditResult,
     requestPipelineAudit:runPipelineAudit,
     getMountainStructure:mountainStructureDiagnostics,
+    getHighestMountainSummit:inspectHighestSummit,
+    focusHighestSummitOnGlobe,
+    travelToHighestSummitView,
     travelToNextMountainView,
     getMountainViewStatus:()=>({...mountainViewStatus}),
     getGlobeReliefPreview:()=>{
