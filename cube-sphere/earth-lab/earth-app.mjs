@@ -8,20 +8,24 @@ import {drainageSummary} from './hydrology-model.mjs';
 import {buildCalibratedEarthHydrology,calibratedSummary} from './hydrology-calibration.mjs';
 import {buildRegionalHydrology,summarizeRegionalHydrology} from './regional-hydrology.mjs';
 import {buildCoupledRegionalHydrology,summarizeCoupling,COUPLING_REV} from './coupled-hydrology.mjs';
+import {INSPECTION_REV,buildHydrologyInspectionGeometry,panInspection,zoomInspection} from './hydrology-inspector.mjs';
 
 const $=id=>document.getElementById(id);
 const boot=window.AFTERFALL_LOADING;
 if(!boot)throw new Error('Boot controller is unavailable');
 boot.advance('modules',22,'Grafikkmoduler lastet');
 const background=0xa9c1ce;
-let renderer,camera,scene,globeScene,globeCamera,globeMesh;
+let renderer,camera,inspectionCamera,scene,globeScene,globeCamera,globeMesh;
 let frame,spawn,player,globe=false,globeZoom=9,globeRot=0;
 let keys=new Set(),lookDrag=null,stickDrag=null,axes={x:0,z:0},runTouch=false,wire=false;
 const active=new Map();let queue=[],wanted=new Set(),fps=0,lastFrame=performance.now(),lastReplan=0,lastHUD=0;
 let built=0,disposed=0,maxBuildMs=0,pendingCollision=0,bootReady=false,diagnostic=null;
 const moveDebug={keydown:0,updates:0,blockedSlope:0,blockedUnloaded:0,lastIncline:null,lastInput:null};
 let hydro=null,hydroOverlay=null,hydroShown=false,regionalHydro=null;
-let coupled=null,coupledOverlay=null,coupledShown=false;
+let coupled=null,coupledOverlay=null,coupledShown=false,guideStats=null,guideBuildMs=0;
+const inspector={active:false,x:0,z:0,yaw:0,tilt:1.17,altitude:1400,
+  wasCoupledShown:false,drag:null,renderedFrames:0};
+let defaultFog=null,lastInspectionStatus=0;
 const terrainMat=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:1,metalness:0});
 const fogColor=new THREE.Color(background);
 
@@ -93,7 +97,7 @@ function clearTiles(){
   active.clear();queue=[];wanted.clear();
 }
 function planTiles(){
-  const list=selectTiles(player.x,player.z);
+  const list=selectTiles(inspector.active?inspector.x:player.x,inspector.active?inspector.z:player.z);
   const ids=new Set(list.map(t=>t.id));wanted=ids;
   for(const [id,r] of active)if(!ids.has(id)){scene.remove(r.mesh);r.mesh.geometry.dispose();active.delete(id);disposed++}
   queue=list.filter(t=>!active.has(t.id)); // nearest + fine before distant
@@ -124,6 +128,7 @@ function processQueue(){
 }
 function rebase(){
   // Re-anchor CPU Float64 ECEF -> local frame before GPU coordinates grow.
+  if(inspector.active)setInspection(false);
   const newDirection=directionFromTangent(frame,player.x,player.z);
   frame=createTangentFrame(newDirection);player.x=0;player.z=0;
   clearCoupledOverlay();
@@ -161,6 +166,38 @@ function jump(){
   if(globe||player.verticalOffset>0||!findGround(player.x,player.z))return;
   player.verticalSpeed=Math.sqrt(2*9.81*1.1);
   player.verticalOffset=.001;
+}
+function updateInspectionCamera(dt){
+  if(!inspector.active)return;
+  let mx=0,mz=0;
+  if(keys.has('a')||keys.has('arrowleft'))mx--;
+  if(keys.has('d')||keys.has('arrowright'))mx++;
+  if(keys.has('w')||keys.has('arrowup'))mz++;
+  if(keys.has('s')||keys.has('arrowdown'))mz--;
+  const next=panInspection(inspector,inspector.yaw,mx,mz,inspector.altitude,dt,
+    {fast:keys.has('shift')||runTouch});
+  inspector.x=next.x;inspector.z=next.z;
+  if(keys.has('q'))inspector.altitude=zoomInspection(inspector.altitude,-dt*2.6);
+  if(keys.has('e'))inspector.altitude=zoomInspection(inspector.altitude,dt*2.6);
+  const ground=analyticGround(inspector.x,inspector.z);
+  const radius=inspector.altitude/Math.tan(inspector.tilt);
+  inspectionCamera.position.set(
+    inspector.x-Math.sin(inspector.yaw)*radius,
+    ground+inspector.altitude,
+    inspector.z-Math.cos(inspector.yaw)*radius);
+  inspectionCamera.lookAt(inspector.x,ground,inspector.z);
+  inspector.renderedFrames++;
+  if(performance.now()-lastInspectionStatus>300){
+    lastInspectionStatus=performance.now();
+    $('inspectionView').textContent=
+      'Høyde: '+Math.round(inspector.altitude)+' m   Retning: '+
+        Math.round((inspector.yaw*180/Math.PI+360)%360)+'°'+
+      '\nUtsnitt X / Z: '+inspector.x.toFixed(0)+' / '+inspector.z.toFixed(0)+' m'+
+      '\nElvesegmenter: '+(guideStats?.drapedSegments??0)+
+      ' · Piler: '+(guideStats?.arrows??0)+
+      '\nOvergangsløp: '+(coupled?.summary.crossRegionReaches??0)+
+      ' · Generering: '+guideBuildMs.toFixed(0)+' ms';
+  }
 }
 function updateCamera(){
   if(globe)return;
