@@ -395,6 +395,33 @@ const TEST_PORT=Number(process.env.EARTHLAB_TEST_PORT||8765);
   assert.equal(classification.selectedRiverReaches,hydrology.summary.reaches);
   assert.equal(classification.classes.minor+classification.classes.tributary+
     classification.classes.mainstem,classification.selectedRiverReaches);
+  // H.5.2: run actual parent→child hydrology inside a background Web Worker.
+  const h52Start=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.requestMultiscaleHydrology());
+  assert.ok(['running','ready'].includes(h52Start.state));
+  await page.waitForFunction(()=>window.AFTERFALL_EARTH_LAB
+    .getMultiscaleHydrologyStatus().state==='ready',undefined,{timeout:45000});
+  const h52=await page.evaluate(()=>({
+    state:window.AFTERFALL_EARTH_LAB.getMultiscaleHydrologyStatus(),
+    summary:window.AFTERFALL_EARTH_LAB.getMultiscaleHydrologySummary(),
+    month:window.AFTERFALL_EARTH_LAB.getMultiscaleHydrologyMonth(6),
+    gates:window.AFTERFALL_EARTH_LAB.getMultiscaleHydrologyGates(6)
+  }));
+  assert.equal(h52.summary.revision,'A.3.9.1.3.4.3.H.5.2');
+  assert.equal(h52.summary.parentSpanKm,64);
+  assert.equal(h52.summary.childSpanKm,32);
+  assert.equal(h52.summary.childClusters,4);
+  assert.equal(h52.summary.externalParentBoundaryFluxKnown,false);
+  assert.equal(h52.summary.physicalWaterMeshes,false);
+  assert.ok(h52.summary.maxChildBudgetRelativeError<1e-10);
+  assert.ok(h52.summary.maxExternalBudgetRelativeError<1e-10);
+  assert.ok(h52.month.externalInletM3>=0);
+  assert.ok(h52.gates.every(g=>g.modeledInflowM3s>=0));
+  assert.match(await page.locator('#h52Info').textContent(),/Utenfor 64 km/);
+  assert.ok((await page.evaluate(()=>document.querySelector('canvas')?.width))>0);
+  await page.screenshot({path:'diagnostic-output/earth-h52-browser.png'});
+  console.log('H52 nested catchment:',JSON.stringify({
+    status:h52.state,summary:h52.summary,monthJune:h52.month
+  }));
   console.log('Calibrated global catchments:',JSON.stringify(classification));
   console.log('Regional runoff (not final riverbeds):',JSON.stringify(regional));
   if(process.platform!=='win32')await page.screenshot({path:'diagnostic-output/earth-hydrology.png'});

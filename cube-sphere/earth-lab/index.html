@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="nb"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>AFTERFALL · H.5.1 · Planetarisk klimatisk avrenning</title>
+<title>AFTERFALL · H.5.2 · Regional hydrologisk kobling</title>
 <style>
 #hydroMap{position:fixed;inset:0;z-index:6;width:100vw;height:100vh;cursor:crosshair;background:#0a1b25;touch-action:none}
 #hydroMap[hidden]{display:none!important}
@@ -18,11 +18,14 @@
 #climateReadout{white-space:pre-line;font:11px/1.4 ui-monospace,monospace;color:#c9e4d7}
 #polarControls button{font-size:11px;padding:5px 8px;min-height:30px}
 #planetFlowInfo{white-space:pre-line;font:11px/1.5 ui-monospace,monospace;background:#102c32;border:1px solid #407c89;padding:7px;margin-top:7px;border-radius:7px;color:#d4f6f7}
-#planetFlowInfo[hidden]{display:none!important}
+#planetFlowInfo[hidden],#h52Info[hidden]{display:none!important}
+#h52Info{white-space:pre-line;font:11px/1.5 ui-monospace,monospace;background:#10343b;border:1px solid #3e8f93;border-radius:7px;color:#d4fff3;margin-top:6px;padding:8px}
 #planetFlow[aria-pressed="true"]{background:#266e84;border-color:#a4ebf3}
 #climateLegend[hidden]{display:none!important}
 #climateLegend{color:#d9f2e9;font-size:11px;line-height:1.6;margin-top:5px}
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#9eb6c6;color:#f0f7f0;font:13px system-ui,sans-serif;touch-action:none}canvas{display:block;touch-action:none}
+/* Development controls are docked in the ADM desktop application when embedded. */
+body.adm-embedded #hud,body.adm-embedded #inspectionPanel{display:none!important}
 #hud{position:fixed;z-index:8;top:max(10px,env(safe-area-inset-top));left:10px;width:min(400px,calc(100vw - 20px));max-height:calc(100vh - 20px);overflow-y:auto;overscroll-behavior:contain;padding:12px;background:#10231fdc;border:1px solid #668e79;border-radius:12px;line-height:1.5}
 h1{font-size:16px;margin:0 0 3px}small{color:#bfd0c9}p{margin:4px 0}button{padding:7px 10px;margin:4px 3px 0 0;border:1px solid #719889;border-radius:8px;background:#285244;color:white;font:inherit;cursor:pointer}button:focus-visible{outline:2px solid white}
 #metrics,#report{white-space:pre-wrap;font:11px/1.45 ui-monospace,SFMono-Regular,monospace}#metrics{color:#e0eedc;margin-top:8px}#report{max-height:24vh;overflow:auto}#error{color:#ffcbb9}
@@ -90,8 +93,8 @@ body.is-inspecting #pad,body.is-inspecting #lookZone,body.is-inspecting #jump,bo
 <div><button id="enter" disabled>Åpne testverden</button><button id="retry" type="button" hidden>Prøv igjen</button></div>
 </div></div>
 <canvas id="hydroMap" hidden aria-label="Topografisk hydrologikart"></canvas>
-<div id="hud"><h1>🌍 AFTERFALL · H.5.1</h1><small>Earth-sized foundation · separat testmiljø</small>
-<p id="position"></p><div><button id="toggleGlobe">Globus</button><button id="wire">Vis terrengnett</button><button id="hydro">Hydrologi (globus)</button><button id="planetFlow" aria-pressed="false">Vannføring (planet H.5.1)</button><button id="coupled">Koblede regioner</button><button id="inspect" aria-pressed="false">🔎 Inspeksjonsmodus</button><button id="audit">Kjør diagnostikk</button></div>
+<div id="hud"><h1>🌍 AFTERFALL · H.5.2</h1><small>Earth-sized foundation · separat testmiljø</small>
+<p id="position"></p><div><button id="toggleGlobe">Globus</button><button id="wire">Vis terrengnett</button><button id="hydro">Hydrologi (globus)</button><button id="planetFlow" aria-pressed="false">Vannføring (planet H.5.1)</button><button id="coupled">Koblede regioner</button><button id="h52">Beregn H.5.2 regionoverføring</button><button id="inspect" aria-pressed="false">🔎 Inspeksjonsmodus</button><button id="audit">Kjør diagnostikk</button></div>
 <section id="climateControls" aria-label="Globalt klima og biomer">
 <strong>🌦️ Klima og biomer · begge polene</strong>
 <label for="planetViewMode">Vis terreng og globus etter</label>
@@ -107,7 +110,7 @@ body.is-inspecting #pad,body.is-inspecting #lookZone,body.is-inspecting #jump,bo
 <label for="seasonalLight"><input id="seasonalLight" type="checkbox" checked> 🌞 Vis årstidsriktig sollys og polarnatt</label>
 <div id="polarControls"><button id="polarNorth">❄️ Nordpol</button>
 <button id="polarSouth">❄️ Sørpol</button><button id="polarEquator">Ekvator</button></div>
-<div id="climateReadout" role="status"></div></section><div id="planetFlowInfo" role="status" hidden></div>
+<div id="climateReadout" role="status"></div></section><div id="planetFlowInfo" role="status" hidden></div><div id="h52Info" role="status" hidden></div>
 <div id="metrics"></div><div id="error"></div><details><summary>Testinformasjon</summary>
 <p>WASD / mus: bevegelse og blikk · Shift: løp · Mellomrom: hopp · V: globus. Mobil: venstre styrespak og høyre sveipefelt.</p><p>Inspeksjonsmodus: WASD panorering · Shift raskere · Q/E ned/opp · musehjul zoom · dra med musen for å rotere · Esc avslutt. På mobil: bruk knappene +/-.</p>
 <p>Dette er en lokal terrengprototype. H.5 gir den eksisterende I4-hydrologien et foreløpig klimatisk vannbudsjett fra nedbør, evapotranspirasjon, snølagring og forsinket jordvann. Mengder vises som klimabaserte modellanslag, IKKE målt vannføring. I tørt steppeklima kan lokal avrenning bli null. H.5.1 fører nå den samme foreløpige månedlige vannbalansen gjennom en sammenhengende, grov planetarisk Cube-Sphere-graf og ned til havet. Utenfor det lokale 32 × 32 km-rasteret er tilsig fortsatt ikke nedskalert og validert; fysiske vannflater/elveløp mangler. B.2.1 forbedrer biomklassifisering og klimatiske overgangssoner uten forhåndsbestemte områdekvoter. B.1.1 oppdaterer virkelig solretning og rendering av dag/natt etter årstid, 23,44° aksehelning og valgt soltid, samt isfarge basert på forenklet havtemperatur. Ingen fysisk snø, is eller dynamisk atmosfære er implementert. B.1+B.2 legger global temperatur, årsnedbør, atmosfærisk vindbånd, regnskygge-proxy, daglengde med 23,44° aksehelning, årstidssnø/sea-ice-farge og klimaavledede biomer over hele Cube-Sphere-planeten. Begge polene beregnes, uten at land under is fastsettes på forhånd. Fargene er klimatiske estimater, IKKE fysisk vegetasjon eller snø/is-mesher. Det finnes ikke et dynamisk atmosfæresystem; den modellerte globale vannføringen er nå koblet til beregnet nedbør, men er ikke en kalibrert fysisk elv. I4 kobler sammen fire 16 × 16 km hydrologiske klynger med ett felles 32 × 32 km / 250 m rutenett og 16 underregioner. Dreneringslenker og oppstrøms tilrenningsareal krysser klyngegrensene uten kunstige interne utløp. Yttergrensen på 32 km er fortsatt åpen uten kjente tilsig utenfra. Felles foreldre-ID fra den grove Cube-Sphere-modellen representerer bare en bassengkandidat – ikke dokumentert global vannføring. Ingen fysisk elv, vannflate, innsjø, kanalerosjon eller lokal 32 km-innstrømningskobling er implementert. Den planetomspennende H.5.1-strømmen er en modellert volumtransport i den grove mottakergrafen, ikke dynamisk vanngeometri.</p>
@@ -236,7 +239,7 @@ body.is-inspecting #pad,body.is-inspecting #lookZone,body.is-inspecting #jump,bo
   // are diagnosed directly instead of appearing as an unhelpful import error.
   async function verifyLocalModules(){
     for(const resource of ['./earth-app.mjs','./earth-model.mjs',
-                           './hydrology-model.mjs','./hydrology-calibration.mjs','./planetary-hydrology-h51.mjs','./planetary-hydro-visual-h51.mjs',
+                           './hydrology-model.mjs','./hydrology-calibration.mjs','./planetary-hydrology-h51.mjs','./planetary-hydro-visual-h51.mjs','./multiscale-hydrology-h52.mjs','./hydrology-h52.worker.mjs',
                            './regional-hydrology.mjs','./coupled-hydrology.mjs',
                            './hydrology-inspector.mjs','./hydrology-analysis-map.mjs','./watershed-supercluster.mjs','./planet-climate-biomes.mjs','./polar-seasonal-lighting.mjs','./climate-hydrology-h5.mjs',
                            '../planet-scale.mjs']){

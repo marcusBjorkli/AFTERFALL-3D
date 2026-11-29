@@ -120,7 +120,8 @@ export function analyzeWatershedSupercluster(model){
       modelCrossRegionReaches:model.summary.crossRegionReaches,
       adjacentClustersMatched:true,
       openExternalBoundary:true,
-      externalIncomingRunoffKnown:false,
+      externalIncomingRunoffKnown:model.summary.externalInletGates>0,
+      constrainedExternalInletCount:model.summary.externalInletGates,
       globalDischargeKnown:false,
       physicalWaterMeshes:false,
       status:'four adjacent 16 km clusters solved together; outer boundary open; no external inflow'
@@ -134,12 +135,13 @@ export function buildWatershedSupercluster(globalModel,{
   minStreamLandCells=64,minStreamCatchmentKm2=4,
   tributaryCells=256,mainstemCells=640,
   minValleyDepthMeters=0.6,valleyHalfWidthCells=3,
-  heightAt
+  heightAt,
+  exteriorInletNodeIds=[]
 }={}){
   const opts={anchorDirection,regionsPerSide:4,regionSizeMeters,cellMeters,
     outletPolicy:'open-boundary',routingMode:'steepest-filled',
     minStreamLandCells,minStreamCatchmentKm2,tributaryCells,mainstemCells,
-    minValleyDepthMeters,valleyHalfWidthCells};
+    minValleyDepthMeters,valleyHalfWidthCells,exteriorInletNodeIds};
   if(heightAt!==undefined)opts.heightAt=heightAt;
   const model=buildCoupledRegionalHydrology(globalModel,opts);
   const connectivity=analyzeWatershedSupercluster(model);

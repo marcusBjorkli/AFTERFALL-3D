@@ -16,6 +16,7 @@ import {POLAR_LIGHT_REVISION,solarDirection,localLightEnvelope} from './polar-se
 import {CLIMATE_HYDROLOGY_REV,buildClimateHydrology} from './climate-hydrology-h5.mjs';
 import {PLANETARY_HYDROLOGY_REV,buildPlanetaryClimateHydrology} from './planetary-hydrology-h51.mjs';
 import {planetaryFlowLineData} from './planetary-hydro-visual-h51.mjs';
+import {MULTISCALE_HYDROLOGY_REV} from './multiscale-hydrology-h52.mjs';
 
 const $=id=>document.getElementById(id);
 const boot=window.AFTERFALL_LOADING;
@@ -34,6 +35,8 @@ const moveDebug={keydown:0,updates:0,blockedSlope:0,blockedUnloaded:0,lastInclin
 let hydro=null,hydroOverlay=null,hydroShown=false,regionalHydro=null;
 let planetHydrology=null,planetFlowOverlay=null,planetFlowShown=false;
 let planetFlowStats=null;
+let h52Worker=null,h52Result=null,h52Anchor=null;
+let h52Status={state:'idle',stage:'Ikke startet',error:null};
 let coupled=null,coupledOverlay=null,coupledShown=false,guideStats=null,guideBuildMs=0;
 let watershedConnectivity=null,climateHydrology=null,fluxMapMode='runoff';
 let hydroMapData=null,hydroMapSelected=null,lastMapRender=0,hydroMapLayout=null;
@@ -127,6 +130,7 @@ function setClimateMonth(month){
   updateSeasonalLighting();
   updateClimateReadout();
   if(planetFlowShown)refreshPlanetFlowOverlay();
+  updateH52Display();
   if(inspector.active&&inspector.mapView&&
     ['biome','flux'].includes(inspector.mapTheme))renderInspectionMap();
 }
@@ -427,6 +431,72 @@ function ensureHydrologyOverlay(){
     buildMs:Math.round(performance.now()-started)
   },null,2);
 }
+/* H.5.2 runs the 64km→32km drainage model in a dedicated worker, so
+ * the actual game renderer continues to respond during calculation. */
+function updateH52Display(){
+  const target=$('h52Info');
+  if(!target)return;
+  target.hidden=h52Status.state==='idle';
+  const month=Number($('climateMonth').value),m=h52Result?.months?.[month-1];
+  if(h52Status.state==='error'){
+    target.textContent='H.5.2: Beregningsfeil · '+h52Status.error;
+  }else if(!m){
+    target.textContent='H.5.2 · '+h52Status.stage+
+      '\nResultatet beregnes i egen tråd. Spillet fortsetter å kjøre.';
+  }else{
+    target.textContent='H.5.2 · foreldreområde 64 km → barnenett 32 km'+
+      '\n'+['Jan','Feb','Mar','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Des'][month-1]+
+      ' · internt avløp: '+(m.internallyGeneratedM3/1e6).toFixed(2)+' mill. m³'+
+      ' · innstrøm: '+(m.externalInletM3/1e6).toFixed(2)+' mill. m³'+
+      '\nUtløp: '+(m.childTerminalM3/1e6).toFixed(2)+' mill. m³'+
+      ' · '+m.positiveInletGates+' aktive innløp, budsjettfeil '+
+      m.relativeChildBudgetError.toExponential(1)+
+      '\nVIKTIG: Utenfor 64 km er tilsig ennå ukjent. Disse er modellerte'+
+      ' volumer, IKKE fysiske elver eller nye vannflater.';
+  }
+}
+function requestH52(){
+  const anchor=directionFromTangent(frame,player.x,player.z);
+  if(h52Status.state==='running')return {...h52Status};
+  if(h52Status.state==='ready'&&Array.isArray(h52Anchor)&&
+     anchor.reduce((sum,v,i)=>sum+v*h52Anchor[i],0)>1-1e-12)
+    return {...h52Status};
+  h52Anchor=anchor;
+  h52Status={state:'running',stage:'Starter regional hydrologiberegning',error:null};
+  h52Result=null;updateH52Display();
+  try{
+    h52Worker?.terminate();
+    h52Worker=new Worker(new URL('./hydrology-h52.worker.mjs',import.meta.url),
+      {type:'module'});
+    h52Worker.addEventListener('message',({data})=>{
+      if(data?.type==='stage'){
+        h52Status={state:'running',stage:data.stage,error:null};
+      }else if(data?.type==='result'){
+        h52Result={summary:data.summary,months:data.months,gates:data.gates,
+          durationMs:data.durationMs};
+        h52Status={state:'ready',stage:'Ferdig · ekte numerisk beregning',error:null};
+        if(inspector.active&&inspector.mapView)renderInspectionMap();
+      }else if(data?.type==='error'){
+        h52Status={state:'error',stage:'Feil',error:data.message};
+        $('error').textContent='H.5.2: '+data.message;
+      }
+      updateH52Display();
+    });
+    h52Worker.addEventListener('error',error=>{
+      h52Status={state:'error',stage:'Feil i arbeidstråd',
+        error:error.message??String(error)};
+      $('error').textContent='H.5.2 worker: '+h52Status.error;
+      updateH52Display();
+    });
+    h52Worker.postMessage({type:'start',
+      anchorDirection:h52Anchor});
+  }catch(error){
+    h52Status={state:'error',stage:'Kunne ikke starte',error:String(error)};
+    updateH52Display();
+  }
+  return {...h52Status};
+}
+
 function ensurePlanetHydrology(){
   if(!hydro)hydro=buildCalibratedEarthHydrology(32,{
     minUpstreamLandCells:8,minCatchmentKm2:28000,
@@ -706,6 +776,45 @@ function renderClimateFluxInspection(ctx,w,h,map){
     '\nIKKE målt vannføring. Utenfor 32 km er tilsig ukjent. Ingen fysiske elver/vannflater.';
   return layout;
 }
+function drawH52BoundaryGateOverlay(ctx,layout){
+  if(!h52Result||!coupled||!layout?.project)return;
+  const anchor=h52Result.summary.anchorDirection,local=coupled.anchor;
+  if(!Array.isArray(anchor)||!Array.isArray(local))return;
+  const dot=anchor.reduce((a,v,i)=>a+v*local[i],0);
+  // The local 2D patch may be rebuilt elsewhere after player movement.
+  // Never overlay an inlet from a different geographic anchor.
+  if(dot<1-1e-10)return;
+  const month=Number($('climateMonth').value),gates=h52Result.gates[month-1];
+  if(!Array.isArray(gates))return;
+  ctx.save();
+  let active=0;
+  for(const gate of gates){
+    const q=gate.modeledInflowM3s;
+    const p=layout.project(gate.local.x,gate.local.z);
+    if(!Number.isFinite(p.x)||!Number.isFinite(p.y))continue;
+    if(q<=0||!gate.land){
+      ctx.strokeStyle='#e2b65b';ctx.lineWidth=1.7;
+      ctx.strokeRect(p.x-2.5,p.y-2.5,5,5);
+      continue;
+    }
+    active++;
+    ctx.fillStyle='#22efff';ctx.strokeStyle='#061f29';ctx.lineWidth=2;
+    ctx.beginPath();ctx.arc(p.x,p.y,5+Math.min(3,Math.log1p(q)),0,Math.PI*2);
+    ctx.fill();ctx.stroke();
+    // A short inward pointer represents transfer INTO the child graph;
+    // it is not a modeled fine-scale river direction or water surface.
+    const axisX=Math.abs(gate.local.x)>Math.abs(gate.local.z);
+    const dx=axisX?(gate.local.x<0?1:-1):0;
+    const dy=axisX?0:(gate.local.z<0?-1:1);
+    ctx.strokeStyle='#22efff';ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(p.x,p.y);
+    ctx.lineTo(p.x+dx*14,p.y+dy*14);ctx.stroke();
+  }
+  ctx.restore();
+  $('mapStats').textContent+='\\nH.5.2 · '+active+
+    ' aktive eksterne innløp fra 64 km-forelder. Turkis = modellert tilførsel,'+
+    ' gule firkanter = tørre kandidatporter. Ingen fysiske vannflater.';
+}
 function setInspectionMapTheme(theme){
   if(!['hydrology','biome','flux'].includes(theme))throw RangeError('Invalid inspection theme');
   inspector.mapTheme=theme;
@@ -758,6 +867,7 @@ function renderInspectionMap(){
   }
   if(inspector.mapTheme==='flux'){
     hydroMapLayout=renderClimateFluxInspection(ctx,w,h,hydroMapData);
+    drawH52BoundaryGateOverlay(ctx,hydroMapLayout);
     return;
   }
   hydroMapLayout=renderHydrologyAnalysisMap(ctx,w,h,hydroMapData,inspector,
@@ -777,6 +887,7 @@ function renderInspectionMap(){
     (s.mappedReaches===0?'\nIngen validerte elver: '+s.rawStreamCandidates+
       ' arealkandidater mangler tverrdal (min. '+s.minValleyDepthMeters.toFixed(1)+' m).':'')+
     '\nHøydefarger er normalisert innen lokal høydeforskjell – ikke fysisk overhøyde.';
+  drawH52BoundaryGateOverlay(ctx,hydroMapLayout);
 }
 function setInspection(flag){
   const enabled=Boolean(flag);
@@ -853,6 +964,9 @@ function inspectionStatus(){
     planetaryClimateHydrologySummary:planetHydrology?.summary??null,
     planetaryFlowDisplay:planetFlowShown,
     planetaryFlowStats:planetFlowStats,
+    multiscaleHydrologyRevision:MULTISCALE_HYDROLOGY_REV,
+    multiscaleHydrologyStatus:h52Status,
+    multiscaleHydrologySummary:h52Result?.summary??null,
     mapSummary:hydroMapData?.summary??null,
     watershedSuperclusterRevision:WATERSHED_SUPERCLUSTER_REV,
     watershedConnectivity:watershedConnectivity?.summary??null,
@@ -981,6 +1095,7 @@ function initInput(){
   setSolarHour(12);
   $('wire').onclick=()=>{wire=!wire;terrainMat.wireframe=wire};
   $('planetFlow').onclick=togglePlanetFlow;
+  $('h52').onclick=requestH52;
   $('inspect').onclick=()=>setInspection(!inspector.active);
   $('inspectMap').onclick=()=>setInspectionMapTheme('hydrology');
   $('inspectClimate').onclick=()=>setInspectionMapTheme('biome');
@@ -1181,6 +1296,13 @@ try{
     getWatershedConnectivity:()=>watershedConnectivity?.summary??null,
     getClimateHydrologySummary:()=>ensureClimateHydrology().summary,
     getPlanetaryHydrologySummary:()=>ensurePlanetHydrology().summary,
+    requestMultiscaleHydrology:requestH52,
+    getMultiscaleHydrologyStatus:()=>({...h52Status}),
+    getMultiscaleHydrologySummary:()=>h52Result?.summary??null,
+    getMultiscaleHydrologyMonth:(month=Number($('climateMonth').value))=>
+      h52Result?.months?.[month-1]??null,
+    getMultiscaleHydrologyGates:(month=Number($('climateMonth').value))=>
+      h52Result?.gates?.[month-1]??null,
     getPlanetaryHydrologyNode:(nodeId,month=Number($('climateMonth').value))=>
       ensurePlanetHydrology().atNode(nodeId,month),
     getPlanetaryOceanFlux:(month=Number($('climateMonth').value))=>

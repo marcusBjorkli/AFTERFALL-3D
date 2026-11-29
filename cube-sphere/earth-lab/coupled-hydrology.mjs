@@ -115,7 +115,8 @@ export function buildCoupledRegionalHydrology(globalModel,{
   routingMode='priority-tree',
   minValleyDepthMeters=0,
   valleyHalfWidthCells=3,
-  heightAt=(dir)=>terrainHeight(dir)
+  heightAt=(dir)=>terrainHeight(dir),
+  exteriorInletNodeIds=[]
 }={}){
   if(!globalModel?.graph?.nodes||!globalModel?.drainage?.downstream)
     throw TypeError('Calibrated global watershed graph is required');
@@ -138,6 +139,9 @@ export function buildCoupledRegionalHydrology(globalModel,{
     throw RangeError('Invalid minValleyDepthMeters');
   validInt(valleyHalfWidthCells,'valleyHalfWidthCells',1,8);
   if(typeof heightAt!=='function')throw TypeError('heightAt must be a function');
+  if(!Array.isArray(exteriorInletNodeIds)||exteriorInletNodeIds.length>512||
+      exteriorInletNodeIds.some(id=>!Number.isInteger(id)))
+    throw TypeError('Invalid exterior hydrological inlet IDs');
   const cellsPerRegion=regionSizeMeters/cellMeters;
   if(!Number.isInteger(cellsPerRegion)||cellsPerRegion<4||cellsPerRegion>64||
      cellsPerRegion*regionsPerSide>128)
@@ -146,6 +150,7 @@ export function buildCoupledRegionalHydrology(globalModel,{
   const span=regionSizeMeters*regionsPerSide,half=span/2;
   const divisions=cellsPerRegion*regionsPerSide,side=divisions+1,count=side*side;
   const nodes=[],adjacency=[];
+  const inletNodeSet=new Set(exteriorInletNodeIds);
   for(let row=0;row<side;row++)for(let col=0;col<side;col++){
     const id=row*side+col,x=col*cellMeters-half,z=row*cellMeters-half;
     const direction=directionFromTangent(frame,x,z);
@@ -160,6 +165,9 @@ export function buildCoupledRegionalHydrology(globalModel,{
       local:{x,z},col,row,boundary,
       neighbors:[]});
   }
+  for(const id of inletNodeSet)if(id<0||id>=count||!nodes[id].boundary||
+      nodes[id].elevation<=0)
+    throw RangeError('H.5.2 inlet must be a unique dry-land perimeter node');
   for(const n of nodes){
     for(const [dc,dr] of DELTA){
       const col=n.col+dc,row=n.row+dr;
@@ -216,7 +224,7 @@ export function buildCoupledRegionalHydrology(globalModel,{
   // This exposes unconstrained runoff instead of inventing channels at corners.
   if(outletPolicy==='open-boundary'){
     ports.length=0;
-    for(const node of nodes)if(node.boundary)ports.push(node);
+    for(const node of nodes)if(node.boundary&&!inletNodeSet.has(node.id))ports.push(node);
   }
   if(!ports.length)throw Error('No external outlet port');
   const spill=new Float64Array(count).fill(Infinity),
@@ -224,6 +232,7 @@ export function buildCoupledRegionalHydrology(globalModel,{
     visited=new Uint8Array(count),order=[],heap=new MinHeap();
   const seedIds=new Set(ports.map(p=>p.id));
   for(const node of nodes)if(node.elevation<=0)seedIds.add(node.id);
+  for(const id of inletNodeSet)seedIds.delete(id);
   for(const id of [...seedIds].sort((a,b)=>a-b)){
     visited[id]=1;
     spill[id]=nodes[id].elevation<=0?0:nodes[id].elevation;
@@ -234,6 +243,9 @@ export function buildCoupledRegionalHydrology(globalModel,{
     order.push(id);
     for(const child of nodes[id].neighbors){
       if(visited[child])continue;
+      // A declared incoming gate must receive its downstream pointer from
+      // the interior, not immediately flow sideways along an open edge.
+      if(inletNodeSet.has(child)&&nodes[id].boundary)continue;
       visited[child]=1;
       spill[child]=Math.max(nodes[child].elevation,spill[id]+EPS);
       downstream[child]=id;
@@ -241,6 +253,8 @@ export function buildCoupledRegionalHydrology(globalModel,{
     }
   }
   if(order.length!==count)throw Error('Coupled regional graph disconnected');
+  for(const id of inletNodeSet)if(downstream[id]<0||nodes[downstream[id]].boundary)
+    throw Error('Inlet must feed the interior receiver graph');
   if(routingMode==='steepest-filled'){
     // Priority flood only computes the depression-filled spill surface.
     // Route each interior sample by maximum descending *slope* (distance
@@ -251,6 +265,7 @@ export function buildCoupledRegionalHydrology(globalModel,{
       if(seedIds.has(v.id))continue;
       let best=-1,bestSlope=-Infinity;
       for(const candidate of v.neighbors){
+        if(inletNodeSet.has(v.id)&&nodes[candidate].boundary)continue;
         const drop=spill[v.id]-spill[candidate];
         if(drop<=0)continue; // strict potential => zero directed cycles
         const a=nodes[candidate];
@@ -409,6 +424,8 @@ export function buildCoupledRegionalHydrology(globalModel,{
     riverClasses:classes,
     crossRegionReaches,internalSeamTerminals,
     exteriorPorts:ports.length,
+    externalInletGates:inletNodeSet.size,
+    constrainedHydrologicalInlets:inletNodeSet.size>0,
     exteriorTerminals:terminalIds.filter(id=>nodes[id].boundary).length,
     oceanTerminals:terminalIds.filter(id=>nodes[id].elevation<=0).length,
     lakeBasins:lakeBasins.length,lakeCandidateCells:lakeCandidates.length,
@@ -423,7 +440,7 @@ export function buildCoupledRegionalHydrology(globalModel,{
   return {summary,anchor,frame,nodes,patches,spill,downstream,
     visitOrder:order,riverEdges,riverChains,hydraulicProfiles,
     landCells,landAreaM2,terminalIds,
-    ports:ports.map(p=>p.id),lakeBasins};
+    ports:ports.map(p=>p.id),externalInletNodes:[...inletNodeSet].sort((a,b)=>a-b),lakeBasins};
 }
 
 export function summarizeCoupling(model){
