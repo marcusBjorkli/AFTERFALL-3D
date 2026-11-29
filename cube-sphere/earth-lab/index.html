@@ -158,8 +158,8 @@ h1{font-size:16px;margin:0 0 3px}small{color:#bfd0c9}p{margin:4px 0}button{paddi
           '. Oppdater prosjektmappen med git pull og start lokalserveren på nytt.');
       }
       const contentType=response.headers.get('content-type')||'mangler';
-      if(!/^(text|application)\\/javascript\\b/i.test(contentType)&&
-         !/^text\\/ecmascript\\b/i.test(contentType)){
+      const mime=contentType.toLowerCase().split(';')[0].trim();
+      if(!['text/javascript','application/javascript','text/ecmascript','application/ecmascript'].includes(mime)){
         throw new Error(resource+' har feil MIME-type ('+contentType+
           '). ES-moduler krever JavaScript MIME. Start via .\\scripts\\Start-EarthLab.ps1 (Node-server).');
       }
