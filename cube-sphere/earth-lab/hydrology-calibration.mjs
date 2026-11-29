@@ -109,7 +109,10 @@ export function calibrateHydrology(graph,drainage,{
 }
 
 export function buildCalibratedEarthHydrology(divisions=32,options={}){
-  const graph=buildHydrologyGraph(divisions);
+  // P1.5: optional immutable pre-erosion terrain provider. This prevents
+  // drainage/erosion feedback when the same graph later carves final relief.
+  const graph=options.heightAt?buildHydrologyGraph(divisions,options.heightAt):
+    buildHydrologyGraph(divisions);
   const raw=routeDrainage(graph,{
     riverMinAreaKm2:positiveFinite(options.minCatchmentKm2??28000,'minCatchmentKm2'),
     lakeMinDepthMeters:options.lakeMinDepthMeters??30

@@ -885,7 +885,7 @@ function runPipelineAudit(){
       '\n8 km lokal terrengprøve: '+t.minimumMeters.toFixed(1)+'–'+
       t.maximumMeters.toFixed(1)+' m (variasjon '+t.elevationRangeMeters.toFixed(1)+' m)'+
       '\nMaks lokal stigning: '+(100*t.maximumAbsoluteSlope).toFixed(1)+' %'+
-      '\nTerreng og kollisjon: felles kote. Erosjon: kontrakt, ikke fullført.'+
+      '\nTerreng og kollisjon: felles kote. Erosjon: H.5.2.1-basert regional pilot, ikke gravd inn i den globale verden.'+
       '\nElver: diagnostisk 250 m-nett. Vegetasjon: ikke implementert.'+
       '\nGlobusform: visuell overhøyde ×'+GLOBE_RELIEF_VISUAL_EXAGGERATION+
       ' (planetens fysiske høydemodell uendret).';
@@ -964,6 +964,68 @@ function requestH522(){
   return {...h522Status};
 }
 
+let erosionPilotWorker=null,erosionPilotResult=null;
+let erosionPilotStatus={state:'idle',stage:'Ikke startet',error:null};
+function updateErosionPilotDisplay(){
+  const el=$('erosionInfo');
+  if(!el)return;
+  el.hidden=erosionPilotStatus.state==='idle';
+  if(erosionPilotStatus.state==='running')
+    el.textContent='P1.5 · '+erosionPilotStatus.stage+
+      '\nHydrologisk analyse kjører utenfor WebGL-tråden. Terrenget endres ikke.';
+  else if(erosionPilotStatus.state==='error')
+    el.textContent='P1.5 · Beregningsfeil: '+erosionPilotStatus.error;
+  else if(erosionPilotResult){
+    const s=erosionPilotResult.summary,h=erosionPilotResult.coupledHydrology;
+    el.textContent='P1.5 · ErosionGenerator – hydrologisk testfelt'+
+      '\nH.5.2.1 · '+s.spanMeters/1000+' km / '+s.cellMeters+' m, måned '+s.month+
+      ' · '+s.channelReaches+' receiverstyrte kanalstrekninger'+
+      '\nStørste foreslåtte nedskjæring: '+s.maxIncisionMeters.toFixed(1)+' m'+
+      ' · sedimentbudsjett avvik '+s.sedimentBudgetRelativeError.toExponential(2)+
+      '\nH.5.2.1 regionlenker: '+h.crossRegionLinks+
+      ' · interne endepunkt '+h.internalSeamTerminals+
+      '\nVIKTIG: Dette er en regional numerisk forhåndsvisning, IKKE en gravd elv.'+
+      ' Vannføring utenfor 128 km er fortsatt ukjent.';
+  }
+}
+function requestErosionPilot(){
+  if(erosionPilotStatus.state==='running')return {...erosionPilotStatus};
+  const anchor=directionFromTangent(frame,player.x,player.z);
+  const month=Number($('climateMonth').value);
+  erosionPilotStatus={state:'running',stage:'Forbereder H.5.2.1-grunnlag',error:null};
+  erosionPilotResult=null;
+  updateErosionPilotDisplay();
+  try{
+    erosionPilotWorker?.terminate();
+    erosionPilotWorker=new Worker(new URL('./erosion-p15.worker.mjs',import.meta.url),
+      {type:'module'});
+    erosionPilotWorker.addEventListener('message',({data})=>{
+      if(data?.type==='erosionStage'){
+        erosionPilotStatus={state:'running',stage:data.stage,error:null};
+      }else if(data?.type==='erosionResult'){
+        erosionPilotResult={
+          summary:data.summary,coupledHydrology:data.coupledHydrology,
+          crossSection:data.crossSection,
+          anchorDirection:data.anchorDirection,durationMs:data.durationMs
+        };
+        erosionPilotStatus={state:'ready',stage:'Regional pilot validert',error:null};
+      }else if(data?.type==='erosionError'){
+        erosionPilotStatus={state:'error',stage:'Modellen feilet',error:data.message};
+      }
+      updateErosionPilotDisplay();
+    });
+    erosionPilotWorker.addEventListener('error',error=>{
+      erosionPilotStatus={state:'error',stage:'Arbeidstråd feilet',
+        error:error.message??String(error)};
+      updateErosionPilotDisplay();
+    });
+    erosionPilotWorker.postMessage({type:'erosion',anchorDirection:anchor,month});
+  }catch(error){
+    erosionPilotStatus={state:'error',stage:'Kunne ikke starte',error:String(error)};
+    updateErosionPilotDisplay();
+  }
+  return {...erosionPilotStatus};
+}
 function updateH521Display(){
   const target=$('h521Info');
   if(!target)return;
@@ -1707,6 +1769,7 @@ function initInput(){
   for(const event of ['pointerup','pointercancel','lostpointercapture'])$('run').addEventListener(event,()=>runTouch=false);
   $('toggleGlobe').onclick=()=>setGlobe(!globe);
   $('pipelineAudit').onclick=runPipelineAudit;
+  $('erosionPilot').onclick=requestErosionPilot;
   $('mountainNext').onclick=travelToNextMountainView;
   $('mountainPeakGlobe').onclick=focusHighestSummitOnGlobe;
   $('mountainPeakView').onclick=travelToHighestSummitView;
@@ -1931,6 +1994,10 @@ try{
   window.AFTERFALL_EARTH_LAB=Object.freeze({
     getFirstPersonCamera:()=>firstPersonCameraMetrics(firstPersonFovDeg,camera.aspect),
     setFirstPersonFieldOfView:setFirstPersonFovDegrees,
+    getErosionPilotStatus:()=>({...erosionPilotStatus}),
+    getErosionPilotSummary:()=>erosionPilotResult?.summary??null,
+    getErosionPilotCrossSection:()=>erosionPilotResult?.crossSection??[],
+    requestErosionPilot,
     getPipelineAudit:()=>pipelineAuditResult,
     requestPipelineAudit:runPipelineAudit,
     getMountainStructure:mountainStructureDiagnostics,

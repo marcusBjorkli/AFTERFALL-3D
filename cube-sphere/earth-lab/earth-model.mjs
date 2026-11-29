@@ -134,7 +134,11 @@ export function climateContinentality(d){
 // true local summit geometry, are now implemented in mountain-generator.mjs.
 // All height consumers sample this identical function (not a visual mesh).
 
-export function terrainSample(dInput){
+/** Immutable pre-erosion substrate. Hydrology MUST use this during an
+ * erosion-generation pass, otherwise carving alters its own source graph
+ * and causes recursion, oscillating outlets and chunk-dependent canyons.
+ */
+export function preErosionTerrainSample(dInput){
   const d=norm(dInput),raw=rawContinent(d)-CONTINENT_THRESHOLD;
   if(raw<=0){
     const depth=20+2800*smooth(-raw/.3)+65*Math.abs(noise(d,60,401));
@@ -147,9 +151,7 @@ export function terrainSample(dInput){
   const uplift=mountains.totalMeters;
   h+=inland*uplift;
   h=Math.max(1,Math.min(MAX_TERRAIN_ELEVATION_METERS,h));
-  // Shared physical height for climate, drainage, renderer and collision.
-  // Erosion is an explicit pass-through until the flow-guided field is built.
-  h=applyErosionHeight(d,terrainGeneratorHeight(d,h));
+  h=terrainGeneratorHeight(d,h);
   const relief=h>=1800?'high-mountain':h>=850?'highland':h>=420?'hills':'lowland';
   return {heightMeters:h,land:true,relief,mountainUpliftMeters:uplift,
     mountainStructure:mountains.dominantStructure,
@@ -163,6 +165,18 @@ export function terrainSample(dInput){
     provinceUpliftMeters:mountains.provinceUpliftMeters,
     provinceRidgeMeters:mountains.provinceRidgeMeters,
     provinceValleyMeters:mountains.provinceValleyMeters};
+}
+export function preErosionTerrainHeight(d){
+  return preErosionTerrainSample(d).heightMeters;
+}
+export function terrainSample(dInput){
+  const base=preErosionTerrainSample(dInput);
+  if(!base.land)return base;
+  const h=applyErosionHeight(norm(dInput),base.heightMeters);
+  if(!Number.isFinite(h)||h<=0||h>MAX_TERRAIN_ELEVATION_METERS)
+    throw Error('Erosion cannot make dry land sink or exceed global summit cap');
+  const relief=h>=1800?'high-mountain':h>=850?'highland':h>=420?'hills':'lowland';
+  return {...base,heightMeters:h,relief};
 }
 export function terrainHeight(d){return terrainSample(d).heightMeters}
 export function chooseSpawn(){
