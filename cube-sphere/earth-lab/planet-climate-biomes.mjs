@@ -5,7 +5,7 @@
  */
 import {R,terrainSample,climateContinentality,createTangentFrame} from './earth-model.mjs';
 
-export const CLIMATE_REVISION='A.3.9.1.3.4.3.B.1';
+export const CLIMATE_REVISION='A.3.9.1.3.4.3.B.1.1';
 export const BIOME_REVISION='A.3.9.1.3.4.3.B.2.1';
 export const AXIAL_TILT_DEGREES=23.44;
 const RAD=Math.PI/180,TAU=2*Math.PI;
@@ -117,6 +117,23 @@ function upstreamTerrainElevation(direction,latDeg,wind){
     x*Math.cos(theta)-(local.east[i]*bearing+local.north[i]*north)*Math.sin(theta)));
   return Math.max(0,terrainSample(d).heightMeters);
 }
+export function seaIceClimateProxy({
+  land,monthlyTemperatureC,meanAnnualTemperatureC,
+  latitudeDeg,regionalVariation=0
+}){
+  if(land)return {seaIceFraction:0,oceanSkinTemperatureC:null,seaIceClimatic:true};
+  if(![monthlyTemperatureC,meanAnnualTemperatureC,latitudeDeg,regionalVariation]
+    .every(Number.isFinite)||Math.abs(latitudeDeg)>90)
+    throw RangeError('Invalid sea-ice climate inputs');
+  // Smooth ocean thermal inertia and large-scale heat-transport/ice-edge
+  // perturbations. Annual ice is NOT reconstructed from a single 2m air temp.
+  const oceanSkinTemperatureC=.62*monthlyTemperatureC+
+    .38*meanAnnualTemperatureC+2.2*regionalVariation;
+  const polarWeight=clamp((Math.abs(latitudeDeg)-48)/17,0,1);
+  const seaIceFraction=polarWeight*clamp(
+    (-1.3-oceanSkinTemperatureC)/7.8,0,1);
+  return {seaIceFraction,oceanSkinTemperatureC,seaIceClimatic:true};
+}
 export function climateSample(direction,{
   dayOfYear=172,terrain=null,orographic=true
 }={}){
@@ -177,8 +194,9 @@ export function climateSample(direction,{
   const isFreezing=monthlyTemperatureC<0;
   const snowCoverFraction=land?clamp(
     (0.5-monthlyTemperatureC)/5,0,1):0;
-  const seaIceFraction=!land?clamp(
-    (-1.8-monthlyTemperatureC)/5,0,1):0;
+  const seaIce=seaIceClimateProxy({land,monthlyTemperatureC,
+    meanAnnualTemperatureC,latitudeDeg,regionalVariation:stableClimateNoise(d)});
+  const seaIceFraction=seaIce.seaIceFraction;
   const permanentIceClimate=land&&biome==='ice_sheet';
   const permafrostPotential=land&&meanAnnualTemperatureC< -2&&summerMax<14;
   const nominalRunoffMm=Math.max(0,annualPrecipitationMm-
@@ -192,7 +210,9 @@ export function climateSample(direction,{
     annualPrecipitationMm,monthlyPrecipitationMm,
     potentialEvapotranspirationMm:petMm,aridityRatio,
     orographicFactor,biome,biomeName:BIOME_NAMES_NO[biome],
-    snowCoverFraction,seaIceFraction,permanentIceClimate,
+    snowCoverFraction,seaIceFraction,
+    oceanSkinTemperatureC:seaIce.oceanSkinTemperatureC,
+    seaIceClimatic:true,permanentIceClimate,
     permafrostPotential,nominalRunoffMm,
     physicalSnow:false,physicalSeaIce:false,
     physicallySimulatedDischarge:false

@@ -12,6 +12,7 @@ import {INSPECTION_REV,buildHydrologyInspectionGeometry,panInspection,zoomInspec
 import {HYDRO_MAP_REV,DEFAULT_MAP_LAYERS,buildHydrologyAnalysisMap,getHydrologyMapNode,mapLayout,renderHydrologyAnalysisMap} from './hydrology-analysis-map.mjs';
 import {WATERSHED_SUPERCLUSTER_REV,buildWatershedSupercluster} from './watershed-supercluster.mjs';
 import {CLIMATE_REVISION,BIOME_REVISION,AXIAL_TILT_DEGREES,climateSample,biomeRGB,BIOME_NAMES_NO} from './planet-climate-biomes.mjs';
+import {POLAR_LIGHT_REVISION,solarDirection,localLightEnvelope} from './polar-seasonal-lighting.mjs';
 
 const $=id=>document.getElementById(id);
 const boot=window.AFTERFALL_LOADING;
@@ -19,6 +20,8 @@ if(!boot)throw new Error('Boot controller is unavailable');
 boot.advance('modules',22,'Grafikkmoduler lastet');
 const background=0xa9c1ce;
 let renderer,camera,inspectionCamera,scene,globeScene,globeCamera,globeMesh;
+let globeSunLamp,globeAmbient,groundSun,groundAmbient,solarHour=12;
+let sunlightEnabled=true,lastSolarState=null,globeDrag=null;
 let frame,spawn,player,globe=false,globeZoom=9,globeRot=0,globeLat=.24;
 let climateDay=167,planetColorMode='biome',recolorQueue=[];
 let keys=new Set(),lookDrag=null,stickDrag=null,axes={x:0,z:0},runTouch=false,wire=false;
@@ -65,6 +68,48 @@ function refreshGlobePalette(){
   }
   colors.needsUpdate=true;
 }
+function updateSeasonalLighting(){
+  const sun=solarDirection(climateDay,solarHour);
+  const light=localLightEnvelope(frame?.direction??[0,0,1],
+    climateDay,solarHour);
+  const d=sun.direction;
+  if(globeSunLamp){
+    globeSunLamp.position.set(...d.map(v=>v*12));
+    globeSunLamp.intensity=sunlightEnabled?2.65:2.0;
+  }
+  if(globeAmbient)globeAmbient.intensity=sunlightEnabled?.07:.65;
+  if(groundSun&&frame){
+    const dot=(a,b)=>a.reduce((v,x,i)=>v+x*b[i],0);
+    const local=[dot(d,frame.east),dot(d,frame.direction),dot(d,frame.north)];
+    groundSun.position.set(...local.map(v=>v*4000));
+    groundSun.intensity=sunlightEnabled?light.directLightIntensity:2.5;
+  }
+  if(groundAmbient)groundAmbient.intensity=sunlightEnabled?
+    light.skyFillIntensity:2.0;
+  if(sunlightEnabled&&scene&&frame){
+    const day=light.skyBackgroundBlend;
+    fogColor.setRGB(.014+.65*day,.025+.74*day,.045+.77*day);
+  }else fogColor.setHex(background);
+  lastSolarState={
+    revision:POLAR_LIGHT_REVISION,dayOfYear:climateDay,
+    solarHour,solarDeclinationDeg:sun.declinationDeg,
+    unitSunDirection:sun.direction,
+    referenceMeridianDegrees:sun.referenceMeridianDegrees,
+    localSolarAltitudeDeg:light.altitudeDeg,
+    localDaylightFactor:light.daylightFactor,
+    globeAmbientIntensity:globeAmbient?.intensity??null,
+    localAmbientIntensity:groundAmbient?.intensity??null,
+    physicallySimulatedAtmosphere:false,
+    renderedDayNight:sunlightEnabled
+  };
+}
+function setSolarHour(hour){
+  solarHour=Math.max(0,Math.min(24,Number(hour)));
+  $('climateHour').value=String(solarHour);
+  $('climateHourText').textContent=solarHour.toFixed(0)+':00';
+  updateSeasonalLighting();
+  updateClimateReadout();
+}
 function setClimateMonth(month){
   const m=Math.max(1,Math.min(12,Math.round(Number(month))));
   climateDay=Math.round((m-.5)*365/12);
@@ -74,6 +119,7 @@ function setClimateMonth(month){
     ' · dag '+climateDay;
   recolorQueue=[...active.values()];
   refreshGlobePalette();
+  updateSeasonalLighting();
   updateClimateReadout();
   if(inspector.active&&inspector.mapView&&inspector.mapTheme==='biome')
     renderInspectionMap();
@@ -85,6 +131,7 @@ function setPlanetColorMode(mode){
   $('planetViewMode').value=mode;
   recolorQueue=[...active.values()];
   refreshGlobePalette();
+  updateSeasonalLighting();
   updateClimateReadout();
   if(inspector.active&&inspector.mapView&&inspector.mapTheme==='biome')
     renderInspectionMap();
@@ -124,13 +171,15 @@ function refreshTerrainPalettes(){
 function updateClimateReadout(){
   if(!frame||!player)return;
   const focusLat=globe?globeLat*180/Math.PI:null;
-  const direction=globe?directionAt(focusLat,0):
+  const direction=globe?directionAt(focusLat,90-globeRot*180/Math.PI):
     directionFromTangent(frame,player.x,player.z);
   const c=climateSample(direction,{dayOfYear:climateDay});
   $('climateReadout').textContent=(globe?'Globus '+c.latitudeDeg.toFixed(1)+'° · ':'')+c.biomeName+
     ' · '+c.monthlyTemperatureC.toFixed(1)+' °C'+
     ' · '+c.annualPrecipitationMm.toFixed(0)+' mm/år'+
     ' · daglys '+c.solar.daylightHours.toFixed(1)+' t'+
+    ' · solhøyde '+localLightEnvelope(direction,climateDay,solarHour).altitudeDeg.toFixed(1)+'°'+
+    (c.land?'':' · isindikator '+(100*c.seaIceFraction).toFixed(0)+' %')+
     ' · '+c.wind.band;
 }
 
@@ -698,12 +747,25 @@ function initInput(){
   renderer.domElement.addEventListener('click',()=>{if(!globe&&!inspector.active&&matchMedia('(pointer:fine)').matches){try{const p=renderer.domElement.requestPointerLock?.();p?.catch?.(()=>{})}catch{}}});
   document.addEventListener('mousemove',e=>{if(document.pointerLockElement===renderer.domElement&&!globe&&!inspector.active)lookMove(e.movementX,e.movementY,.002)});
   renderer.domElement.addEventListener('pointerdown',e=>{
+    if(globe){
+      globeDrag={id:e.pointerId,x:e.clientX,y:e.clientY};
+      renderer.domElement.setPointerCapture?.(e.pointerId);
+      e.preventDefault();return;
+    }
     if(!inspector.active)return;
     inspector.drag={id:e.pointerId,x:e.clientX,y:e.clientY};
     renderer.domElement.setPointerCapture?.(e.pointerId);
     e.preventDefault();
   });
   renderer.domElement.addEventListener('pointermove',e=>{
+    if(globe&&globeDrag?.id===e.pointerId){
+      globeRot-= (e.clientX-globeDrag.x)*.006;
+      globeLat=THREE.MathUtils.clamp(
+        globeLat+(e.clientY-globeDrag.y)*.005,-Math.PI/2+.008,Math.PI/2-.008);
+      globeDrag.x=e.clientX;globeDrag.y=e.clientY;
+      updateClimateReadout();
+      e.preventDefault();return;
+    }
     if(!inspector.active||!inspector.drag||inspector.drag.id!==e.pointerId)return;
     const dx=e.clientX-inspector.drag.x,dy=e.clientY-inspector.drag.y;
     inspector.yaw-=dx*.006;
@@ -714,8 +776,13 @@ function initInput(){
   for(const kind of ['pointerup','pointercancel','lostpointercapture'])
     renderer.domElement.addEventListener(kind,e=>{
       if(inspector.drag?.id===e.pointerId)inspector.drag=null;
+      if(globeDrag?.id===e.pointerId)globeDrag=null;
     });
   renderer.domElement.addEventListener('wheel',e=>{
+    if(globe){
+      globeZoom=THREE.MathUtils.clamp(globeZoom+Math.sign(e.deltaY)*.6,5,20);
+      e.preventDefault();return;
+    }
     if(!inspector.active)return;
     inspector.altitude=zoomInspection(inspector.altitude,Math.sign(e.deltaY)*.75);
     e.preventDefault();
@@ -741,10 +808,17 @@ function initInput(){
   $('toggleGlobe').onclick=()=>setGlobe(!globe);
   $('planetViewMode').onchange=e=>setPlanetColorMode(e.target.value);
   $('climateMonth').oninput=e=>setClimateMonth(e.target.value);
+  $('climateHour').oninput=e=>setSolarHour(e.target.value);
+  $('seasonalLight').onchange=e=>{
+    sunlightEnabled=e.target.checked;
+    updateSeasonalLighting();
+    updateClimateReadout();
+  };
   $('polarNorth').onclick=()=>setPolarView(89.5);
   $('polarSouth').onclick=()=>setPolarView(-89.5);
   $('polarEquator').onclick=()=>setPolarView(0);
   setClimateMonth(6);
+  setSolarHour(12);
   $('wire').onclick=()=>{wire=!wire;terrainMat.wireframe=wire};
   $('inspect').onclick=()=>setInspection(!inspector.active);
   $('inspectMap').onclick=()=>setInspectionMapTheme('hydrology');
@@ -860,7 +934,8 @@ function animate(t){
     }
     if(inspector.active)updateInspectionCamera(dt);else updateCamera();
     if(globe){
-      globeMesh.rotation.y+=dt*.09;
+      // Physical solar time is controlled by the clock; the globe does
+      // not auto-spin independently of the chosen solar hour.
       globeCamera.position.set(Math.sin(globeRot)*globeZoom*Math.cos(globeLat),
         Math.sin(globeLat)*globeZoom,
         Math.cos(globeRot)*globeZoom*Math.cos(globeLat));
@@ -901,13 +976,13 @@ try{
   renderer.outputColorSpace=THREE.SRGBColorSpace;
   document.body.insertBefore(renderer.domElement,document.body.firstChild);
   scene=new THREE.Scene();scene.background=fogColor;scene.fog=new THREE.FogExp2(fogColor,.00020);defaultFog=scene.fog;
-  const ambient=new THREE.HemisphereLight(0xe4f4ff,0x72805c,2.0);scene.add(ambient);
-  const sun=new THREE.DirectionalLight(0xfff1cc,2.5);sun.position.set(-2000,4000,1400);scene.add(sun);
+  groundAmbient=new THREE.HemisphereLight(0xe4f4ff,0x72805c,2.0);scene.add(groundAmbient);
+  groundSun=new THREE.DirectionalLight(0xfff1cc,2.5);groundSun.position.set(-2000,4000,1400);scene.add(groundSun);
   camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.08,35000);
   inspectionCamera=new THREE.PerspectiveCamera(66,innerWidth/innerHeight,1,50000);
   globeScene=new THREE.Scene();globeScene.background=new THREE.Color(0x06101b);
-  globeScene.add(new THREE.AmbientLight(0xffffff,.6));
-  const lamp=new THREE.DirectionalLight(0xffffff,2);lamp.position.set(8,5,7);globeScene.add(lamp);
+  globeAmbient=new THREE.AmbientLight(0xffffff,.07);globeScene.add(globeAmbient);
+  globeSunLamp=new THREE.DirectionalLight(0xffffff,2.65);globeSunLamp.position.set(0,1,10);globeScene.add(globeSunLamp);
   globeCamera=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,.1,100);
   initInput();planTiles();
   boot.advance('terrain',50,'Forbereder terreng-chunks');
@@ -935,8 +1010,11 @@ try{
       month:Number($('climateMonth').value),mode:planetColorMode,
       globeLatitudeDeg:globeLat*180/Math.PI,
       axialTiltDeg:AXIAL_TILT_DEGREES,
+      solarHour,solarLightingRevision:POLAR_LIGHT_REVISION,
+      renderedDayNight:sunlightEnabled,
       climateRevision:CLIMATE_REVISION,biomeRevision:BIOME_REVISION,
       physicalSnow:false,physicalSeaIce:false}),
+    getSolarLighting:()=>({...lastSolarState}),
     getInspectionDiagnostics:inspectionStatus,
     getHydrologyBasins:()=>hydro?hydro.drainage.lakeBasins.map(b=>({
       id:b.id,classification:b.classification,areaKm2:b.areaKm2,
