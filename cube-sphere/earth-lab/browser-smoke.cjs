@@ -223,8 +223,14 @@ const assert=require('node:assert/strict');
   const movement=[];
   for(const key of ['w','s','a','d']){
     const before=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getPlayer());
+    const baselineUpdates=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB
+      .getMoveDiagnostics().updates);
     await page.keyboard.down(key);
-    await page.waitForTimeout(450);
+    // Synchronize with animation frames instead of a fixed wall-clock 450ms.
+    // A climate-palette upload or SwiftShader pause may suspend all frames
+    // while a key is down; that is not proof that WASD controls are broken.
+    await page.waitForFunction(baseline=>window.AFTERFALL_EARTH_LAB
+      .getMoveDiagnostics().updates>=baseline+8,baselineUpdates,{timeout:10000});
     await page.keyboard.up(key);
     const after=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getPlayer());
     const stats=await page.evaluate(()=>({streaming:window.AFTERFALL_EARTH_LAB.getStreaming(),move:window.AFTERFALL_EARTH_LAB.getMoveDiagnostics(),text:document.querySelector('#metrics').textContent}));
