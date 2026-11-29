@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="nb"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>AFTERFALL · Jordstor planet · A.3.9.1.3.4.3.3</title>
+<title>AFTERFALL · Jordstor planet · A.3.9.1.3.4.3.I1</title>
 <style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#9eb6c6;color:#f0f7f0;font:13px system-ui,sans-serif;touch-action:none}canvas{display:block;touch-action:none}
 #hud{position:fixed;z-index:8;top:max(10px,env(safe-area-inset-top));left:10px;width:min(400px,calc(100vw - 20px));padding:12px;background:#10231fdc;border:1px solid #668e79;border-radius:12px;line-height:1.5}
@@ -30,6 +30,25 @@ h1{font-size:16px;margin:0 0 3px}small{color:#bfd0c9}p{margin:4px 0}button{paddi
 #bootError{padding:9px;margin:10px auto 0;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;max-height:140px;overflow:auto;font:12px/1.5 ui-monospace,monospace;background:#3b211e;border:1px solid #b76458;border-radius:8px}
 #bootError[hidden],#retry[hidden]{display:none}
 @media(prefers-reduced-motion:reduce){#bootSpinner{animation:none}#bootFill{transition:none}}
+#inspectionPanel{position:fixed;z-index:9;top:max(10px,env(safe-area-inset-top));right:10px;
+width:min(330px,calc(100vw - 20px));padding:14px 16px;background:#102720f2;
+border:1px solid #8bc1ae;border-radius:12px;line-height:1.5;box-shadow:0 8px 30px #09151466}
+#inspectionPanel[hidden]{display:none}
+#inspectionPanel strong{font-size:15px;display:block;margin-bottom:6px}
+#inspectionPanel small{display:block}
+#inspectionView{margin:8px 0;color:#dff9e3;font:12px/1.5 ui-monospace,monospace;white-space:pre-line}
+#inspectionLegend{font-size:12px;color:#e0f7e3}
+#inspectionLegend span{display:inline-flex;align-items:center;gap:5px;margin:4px 12px 4px 0}
+#inspectionLegend i{display:inline-block;width:14px;height:7px;border-radius:2px}
+#inspectionPanel button{min-width:46px;min-height:36px}
+#inspectHint{font-size:11px;color:#c2d8cc}
+#inspect{background:#325e6c;border-color:#7fbbc9}
+#inspect[aria-pressed="true"]{background:#367165;border-color:#d2f8dc}
+@media (max-width:760px){
+  #inspectionPanel{top:auto;bottom:175px;right:10px;width:min(300px,calc(100vw - 20px));padding:10px;font-size:12px}
+  #inspectionPanel strong{font-size:13px}
+  #inspectionView{margin:4px 0}
+}
 #reticle{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);pointer-events:none;font-size:26px;text-shadow:0 1px 4px #111}
 #pad{position:fixed;bottom:max(20px,env(safe-area-inset-bottom));left:20px;width:128px;height:128px;background:#1c3a3777;border:2px solid #c7dfcf55;border-radius:50%;display:none;z-index:12;touch-action:none}
 #stick{width:52px;height:52px;background:#d0ede888;border:2px solid #f1f9f2aa;border-radius:50%;position:absolute;left:36px;top:36px}
@@ -48,12 +67,26 @@ h1{font-size:16px;margin:0 0 3px}small{color:#bfd0c9}p{margin:4px 0}button{paddi
 <pre id="bootError" role="alert" hidden></pre>
 <div><button id="enter" disabled>Åpne testverden</button><button id="retry" type="button" hidden>Prøv igjen</button></div>
 </div></div>
-<div id="hud"><h1>🌍 AFTERFALL · A.3.9.1.3.4.3.3</h1><small>Earth-sized foundation · separat testmiljø</small>
-<p id="position"></p><div><button id="toggleGlobe">Globus</button><button id="wire">Vis terrengnett</button><button id="hydro">Hydrologi (globus)</button><button id="coupled">Koblede regioner</button><button id="audit">Kjør diagnostikk</button></div>
+<div id="hud"><h1>🌍 AFTERFALL · A.3.9.1.3.4.3.I1</h1><small>Earth-sized foundation · separat testmiljø</small>
+<p id="position"></p><div><button id="toggleGlobe">Globus</button><button id="wire">Vis terrengnett</button><button id="hydro">Hydrologi (globus)</button><button id="coupled">Koblede regioner</button><button id="inspect" aria-pressed="false">🔎 Inspeksjonsmodus</button><button id="audit">Kjør diagnostikk</button></div>
 <div id="metrics"></div><div id="error"></div><details><summary>Testinformasjon</summary>
-<p>WASD / mus: bevegelse og blikk · Shift: løp · Mellomrom: hopp · V: globus. Mobil: venstre styrespak og høyre sveipefelt.</p>
+<p>WASD / mus: bevegelse og blikk · Shift: løp · Mellomrom: hopp · V: globus. Mobil: venstre styrespak og høyre sveipefelt.</p><p>Inspeksjonsmodus: WASD panorering · Shift raskere · Q/E ned/opp · musehjul zoom · dra med musen for å rotere · Esc avslutt. På mobil: bruk knappene +/-.</p>
 <p>Dette er en lokal terrengprototype. «Koblede regioner» viser foreløpige dreneringslinjer over fire naboområder med felles sømmer. Linjene er ikke fysiske elver. Hav, broer, graving, konstruksjoner, planetomspennende streaming og romfart er ennå ikke implementert.</p>
 <pre id="report"></pre></details></div>
+<aside id="inspectionPanel" hidden aria-label="Hydrologisk inspeksjonsmodus">
+<strong>🔎 Hydrologisk inspeksjon</strong>
+<small>Fugleperspektiv • midlertidige dreneringslinjer, ikke vannflater</small>
+<div id="inspectionView" role="status" aria-live="polite"></div>
+<div id="inspectionLegend">
+<span><i style="background:#ffb951"></i>Mindre løp</span>
+<span><i style="background:#52dcf6"></i>Sideelver</span>
+<span><i style="background:#f48df1"></i>Hovedløp</span>
+<span><i style="background:#77ffe0"></i>Regiongrenser</span>
+<span><i style="background:#f5f7c8"></i>Strømningsretning</span>
+</div>
+<div><button id="inspectMinus" aria-label="Senk kamerahøyden">−</button><button id="inspectPlus" aria-label="Øk kamerahøyden">+</button><button id="inspectReset">Tilbakestill</button><button id="inspectExit">Avslutt</button></div>
+<p id="inspectHint">WASD: flytt kamera • dra: roter • musehjul/Q/E: høyde • Shift: raskere • Esc: avslutt</p>
+</aside>
 <div id="reticle">+</div><div id="lookZone"></div><div id="pad"><div id="stick"></div></div>
 <button id="run">Løp</button><button id="jump">Hopp</button>
 
@@ -148,6 +181,7 @@ h1{font-size:16px;margin:0 0 3px}small{color:#bfd0c9}p{margin:4px 0}button{paddi
     for(const resource of ['./earth-app.mjs','./earth-model.mjs',
                            './hydrology-model.mjs','./hydrology-calibration.mjs',
                            './regional-hydrology.mjs','./coupled-hydrology.mjs',
+                           './hydrology-inspector.mjs',
                            '../planet-scale.mjs']){
       const url=new URL(resource,document.baseURI);
       let response;
