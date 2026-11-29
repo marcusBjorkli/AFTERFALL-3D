@@ -111,6 +111,7 @@ export function buildCoupledRegionalHydrology(globalModel,{
   tributaryCells=28,
   mainstemCells=95,
   lakeMinDepthMeters=2,
+  outletPolicy='global-guided',
   heightAt=(dir)=>terrainHeight(dir)
 }={}){
   if(!globalModel?.graph?.nodes||!globalModel?.drainage?.downstream)
@@ -126,6 +127,8 @@ export function buildCoupledRegionalHydrology(globalModel,{
   validInt(minStreamLandCells,'minStreamLandCells',2,100000);
   validInt(tributaryCells,'tributaryCells',minStreamLandCells+1,100000);
   validInt(mainstemCells,'mainstemCells',tributaryCells+1,100000);
+  if(!['global-guided','topography-first'].includes(outletPolicy))
+    throw RangeError('Invalid outletPolicy');
   if(typeof heightAt!=='function')throw TypeError('heightAt must be a function');
   const cellsPerRegion=regionSizeMeters/cellMeters;
   if(!Number.isInteger(cellsPerRegion)||cellsPerRegion<4||cellsPerRegion>64||
@@ -181,8 +184,13 @@ export function buildCoupledRegionalHydrology(globalModel,{
     west:nodes.filter(p=>p.col===0)
   };
   function minElevation(list){return Math.min(...list.map(p=>p.elevation))}
-  const outletSide=preferredSide??
-    Object.keys(sideCells).sort((a,b)=>minElevation(sideCells[a])-minElevation(sideCells[b])||a.localeCompare(b))[0];
+  const localLowestBoundarySide=Object.keys(sideCells)
+    .sort((a,b)=>minElevation(sideCells[a])-minElevation(sideCells[b])||a.localeCompare(b))[0];
+  // A continental receiver sampled 313km away must not force an 8km patch
+  // to drain uphill against its own topographic boundary. Preserve the
+  // legacy guided policy for regression comparisons; I2 opts into local data.
+  const outletSide=outletPolicy==='topography-first'?
+    localLowestBoundarySide:(preferredSide??localLowestBoundarySide);
 
   // At most three well-separated exterior ports on the preferred side.
   // All other edge cells, including the INTERNAL region seams, are routed
@@ -321,7 +329,8 @@ export function buildCoupledRegionalHydrology(globalModel,{
     globalParentNode:nearest,globalParentReceiver:next,
     globalCatchment,
     globalParentGridKm:graph.nominalCellMeters/1000,
-    globalOutletGuidance:outletSide,
+    globalOutletGuidance:preferredSide,
+    localLowestBoundarySide,outletSide,outletPolicy,
     globalGuidanceIsAdvisory:true,
     regionsPerSide,regions:patches.length,
     regionSizeMeters,cellMeters,sharedGridNodes:count,

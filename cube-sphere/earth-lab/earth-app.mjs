@@ -9,6 +9,7 @@ import {buildCalibratedEarthHydrology,calibratedSummary} from './hydrology-calib
 import {buildRegionalHydrology,summarizeRegionalHydrology} from './regional-hydrology.mjs';
 import {buildCoupledRegionalHydrology,summarizeCoupling,COUPLING_REV} from './coupled-hydrology.mjs';
 import {INSPECTION_REV,buildHydrologyInspectionGeometry,panInspection,zoomInspection} from './hydrology-inspector.mjs';
+import {HYDRO_MAP_REV,DEFAULT_MAP_LAYERS,buildHydrologyAnalysisMap,getHydrologyMapNode,mapLayout,renderHydrologyAnalysisMap} from './hydrology-analysis-map.mjs';
 
 const $=id=>document.getElementById(id);
 const boot=window.AFTERFALL_LOADING;
@@ -23,8 +24,10 @@ let built=0,disposed=0,maxBuildMs=0,pendingCollision=0,bootReady=false,diagnosti
 const moveDebug={keydown:0,updates:0,blockedSlope:0,blockedUnloaded:0,lastIncline:null,lastInput:null};
 let hydro=null,hydroOverlay=null,hydroShown=false,regionalHydro=null;
 let coupled=null,coupledOverlay=null,coupledShown=false,guideStats=null,guideBuildMs=0;
+let hydroMapData=null,hydroMapSelected=null,lastMapRender=0,hydroMapLayout=null;
+const hydroMapLayers={...DEFAULT_MAP_LAYERS};
 const inspector={active:false,x:0,z:0,yaw:0,tilt:1.17,altitude:1400,
-  wasCoupledShown:false,drag:null,renderedFrames:0};
+  wasCoupledShown:false,drag:null,renderedFrames:0,mapView:false};
 let defaultFog=null,lastInspectionStatus=0;
 const terrainMat=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:1,metalness:0});
 const fogColor=new THREE.Color(background);
@@ -281,6 +284,7 @@ function clearCoupledOverlay(){
     scene.remove(coupledOverlay);
   }
   coupledOverlay=null;coupled=null;coupledShown=false;
+  hydroMapData=null;hydroMapSelected=null;
   $('coupled').textContent='Koblede regioner';
 }
 function ensureCoupledModel(){
@@ -291,9 +295,12 @@ function ensureCoupledModel(){
   if(!coupled){
     coupled=buildCoupledRegionalHydrology(hydro,{
       anchorDirection:directionFromTangent(frame,player.x,player.z),
-      regionSizeMeters:8000,cellMeters:500,
-      minStreamLandCells:10,minStreamCatchmentKm2:2.5,
-      tributaryCells:28,mainstemCells:95
+      // I2: 250 m samples and physical catchment thresholds reduce the
+      // 500 m comb artefact. Routing remains provisional and grid-bound.
+      regionSizeMeters:8000,cellMeters:250,
+      outletPolicy:'topography-first',
+      minStreamLandCells:64,minStreamCatchmentKm2:4,
+      tributaryCells:256,mainstemCells:640
     });
   }
   return coupled;
@@ -338,6 +345,42 @@ function ensureCoupledOverlay(){
   guideStats=guide.stats;
   guideBuildMs=performance.now()-start;
 }
+function setInspectionMapView(enabled){
+  inspector.mapView=Boolean(enabled);
+  $('hydroMap').hidden=!inspector.mapView;
+  $('inspectMap').setAttribute('aria-pressed',String(inspector.mapView));
+  $('inspect3D').setAttribute('aria-pressed',String(!inspector.mapView));
+  $('inspectMap').classList.toggle('active',inspector.mapView);
+  $('inspect3D').classList.toggle('active',!inspector.mapView);
+  $('mapLayerControls').hidden=!inspector.mapView;
+  $('mapStats').hidden=!inspector.mapView;
+  $('mapProbe').hidden=!inspector.mapView;
+  if(inspector.mapView){
+    if(!hydroMapData)hydroMapData=buildHydrologyAnalysisMap(ensureCoupledModel());
+    renderInspectionMap();
+  }else if(inspector.active)planTiles();
+}
+function renderInspectionMap(){
+  if(!inspector.active||!inspector.mapView)return;
+  if(!hydroMapData)hydroMapData=buildHydrologyAnalysisMap(ensureCoupledModel());
+  const canvas=$('hydroMap'),w=window.innerWidth,h=window.innerHeight;
+  const dpr=Math.min(1.75,window.devicePixelRatio||1);
+  if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){
+    canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
+  }
+  const ctx=canvas.getContext('2d');
+  if(!ctx)throw Error('2D hydrology map context is unavailable');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  hydroMapLayout=renderHydrologyAnalysisMap(ctx,w,h,hydroMapData,inspector,
+    hydroMapLayers,hydroMapSelected);
+  const s=hydroMapData.summary;
+  $('mapStats').textContent=
+    'Terrengkote: '+s.minElevationMeters.toFixed(1)+'–'+s.maxElevationMeters.toFixed(1)+' m'+
+    ' · relieff: '+s.reliefMeters.toFixed(1)+' m'+
+    '\nRutenett: '+s.cellMeters+' m · '+s.mappedReaches+
+    ' løp · '+s.basins+' utløpsfelt'+
+    '\nHøydefarger er normalisert innen lokal høydeforskjell – ikke fysisk overhøyde.';
+}
 function setInspection(flag){
   const enabled=Boolean(flag);
   if(enabled===inspector.active||(!bootReady&&enabled))return;
@@ -358,6 +401,7 @@ function setInspection(flag){
       if(mesh.userData.inspectionOnly)mesh.visible=true;
     scene.fog=null;
     $('inspectionPanel').hidden=false;
+    setInspectionMapView(true);
     $('reticle').style.display='none';
     $('inspect').setAttribute('aria-pressed','true');
     $('inspect').textContent='Avslutt inspeksjon';
@@ -365,10 +409,11 @@ function setInspection(flag){
     document.body.classList.add('is-inspecting');
     $('coupled').disabled=true;
     updateInspectionCamera(0);
-    planTiles();
+    if(!inspector.mapView)planTiles();
   }else{
     inspector.active=false;
     inspector.drag=null;
+    setInspectionMapView(false);
     scene.fog=defaultFog;
     coupledShown=inspector.wasCoupledShown;
     if(coupledOverlay){
@@ -402,6 +447,10 @@ function inspectionStatus(){
     altitudeMeters:inspector.altitude,renderedFrames:inspector.renderedFrames,
     guideBuildMs,guideGeometry:guideStats,
     playerFrozenWhenInspecting:true,
+    mapView:inspector.mapView,
+    mapSummary:hydroMapData?.summary??null,
+    mapLayers:{...hydroMapLayers},
+    mapRevision:HYDRO_MAP_REV,
     physicalWaterMeshes:false
   };
 }
@@ -483,6 +532,57 @@ function initInput(){
   $('toggleGlobe').onclick=()=>setGlobe(!globe);
   $('wire').onclick=()=>{wire=!wire;terrainMat.wireframe=wire};
   $('inspect').onclick=()=>setInspection(!inspector.active);
+  $('inspectMap').onclick=()=>setInspectionMapView(true);
+  $('inspect3D').onclick=()=>setInspectionMapView(false);
+  for(const checkbox of document.querySelectorAll('#mapLayerControls input[data-layer]')){
+    checkbox.checked=Boolean(hydroMapLayers[checkbox.dataset.layer]);
+    checkbox.addEventListener('change',()=>{
+      hydroMapLayers[checkbox.dataset.layer]=checkbox.checked;
+      renderInspectionMap();
+    });
+  }
+  const mapCanvas=$('hydroMap');
+  let mapDrag=null;
+  mapCanvas.addEventListener('pointerdown',e=>{
+    if(!inspector.active||!inspector.mapView)return;
+    mapDrag={id:e.pointerId,sx:e.clientX,sy:e.clientY,
+      startX:inspector.x,startZ:inspector.z,moved:false};
+    mapCanvas.setPointerCapture(e.pointerId);e.preventDefault();
+  });
+  mapCanvas.addEventListener('pointermove',e=>{
+    if(!mapDrag||mapDrag.id!==e.pointerId||!hydroMapLayout)return;
+    const dx=e.clientX-mapDrag.sx,dy=e.clientY-mapDrag.sy;
+    if(Math.hypot(dx,dy)>5)mapDrag.moved=true;
+    if(!mapDrag.moved)return;
+    inspector.x=THREE.MathUtils.clamp(mapDrag.startX-dx/hydroMapLayout.scale,-6900,6900);
+    inspector.z=THREE.MathUtils.clamp(mapDrag.startZ+dy/hydroMapLayout.scale,-6900,6900);
+    renderInspectionMap();e.preventDefault();
+  });
+  mapCanvas.addEventListener('pointerup',e=>{
+    if(!mapDrag||mapDrag.id!==e.pointerId)return;
+    if(!mapDrag.moved&&hydroMapLayout){
+      const p=hydroMapLayout.unproject(e.clientX,e.clientY);
+      const node=getHydrologyMapNode(hydroMapData,p.x,p.z);
+      if(node.withinMap){
+        hydroMapSelected=node;
+        const cell=ensureCoupledModel().nodes[node.id];
+        $('mapProbe').textContent='Valgt punkt '+node.id+
+          ' · kote '+node.elevationMeters.toFixed(2)+' m'+
+          ' · nedbørfelt '+(ensureCoupledModel().landAreaM2[node.id]/1e6).toFixed(2)+' km²'+
+          ' · utløpsnode '+node.outletNodeId+
+          ' (modellert bidrag, ikke vannføring)';
+        renderInspectionMap();
+      }
+    }
+    mapDrag=null;
+  });
+  mapCanvas.addEventListener('pointercancel',()=>mapDrag=null);
+  mapCanvas.addEventListener('wheel',e=>{
+    if(!inspector.active||!inspector.mapView)return;
+    inspector.altitude=zoomInspection(inspector.altitude,Math.sign(e.deltaY)*.65);
+    renderInspectionMap();e.preventDefault();
+  },{passive:false});
+  window.addEventListener('resize',()=>renderInspectionMap());
   $('inspectExit').onclick=()=>setInspection(false);
   $('inspectReset').onclick=resetInspection;
   $('inspectMinus').onclick=()=>{
@@ -530,13 +630,17 @@ function animate(t){
   fps=fps*.92+(raw>0?1000/raw:.0)*.08;
   if(!document.hidden){
     if(!globe&&!inspector.active&&bootReady)updatePlayer(dt);
-    if(performance.now()-lastReplan>220){lastReplan=performance.now();planTiles()}
-    processQueue();
+    if(!inspector.mapView){
+      if(performance.now()-lastReplan>220){lastReplan=performance.now();planTiles()}
+      processQueue();
+    }
     if(inspector.active)updateInspectionCamera(dt);else updateCamera();
     if(globe){
       globeMesh.rotation.y+=dt*.09;
       globeCamera.position.set(Math.sin(globeRot)*globeZoom,2.2,Math.cos(globeRot)*globeZoom);
       globeCamera.lookAt(0,0,0);renderer.render(globeScene,globeCamera);
+    }else if(inspector.active&&inspector.mapView){
+      if(t-lastMapRender>110){lastMapRender=t;renderInspectionMap()}
     }else renderer.render(scene,inspector.active?inspectionCamera:camera);
     if(t-lastHUD>400){
       lastHUD=t;

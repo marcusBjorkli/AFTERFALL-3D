@@ -36,6 +36,8 @@ jobs:
         run: node --test cube-sphere/earth-lab/coupled-hydrology.test.mjs
       - name: Hydrological aerial inspector geometry and camera navigation
         run: node --test cube-sphere/earth-lab/hydrology-inspector.test.mjs
+      - name: I2 topographic hydrology map and refined drainage preview
+        run: node --test cube-sphere/earth-lab/hydrology-analysis-map.test.mjs
       - name: Windows-safe ES module HTTP server tests
         run: node --test scripts/earth-lab-server.test.cjs
 
