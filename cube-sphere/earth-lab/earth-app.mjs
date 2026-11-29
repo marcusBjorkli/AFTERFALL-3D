@@ -28,6 +28,9 @@ import {DEFAULT_VERTICAL_FOV_DEGREES,firstPersonVerticalFov,firstPersonCameraMet
 import {globalReliefDiagnostics,GLOBAL_RELIEF_PROVINCES} from './global-relief-provinces.mjs';
 import {globalProvinceView,GLOBAL_PROVINCE_VIEWS_REV} from './global-province-views.mjs';
 import {TERRAIN_LOD_SEAMS_REV,terrainLodSegments,buildTerrainSeamPlan,stitchTerrainTileBorders} from './terrain-lod-seams.mjs';
+import {coherentPlanetNoise} from './terrain-generator.mjs';
+import {CLIFF_SURFACE_REV,cliffTileMetrics,refinedCliffSegments,
+  physicalTerrainNormal,exposedRockWeight} from './cliff-surface-refinement.mjs';
 
 const $=id=>document.getElementById(id);
 const boot=window.AFTERFALL_LOADING;
@@ -45,6 +48,7 @@ let climateDay=167,planetColorMode='biome',recolorQueue=[];
 let keys=new Set(),lookDrag=null,stickDrag=null,axes={x:0,z:0},runTouch=false,wire=false;
 const active=new Map();let queue=[],wanted=new Set(),fps=0,lastFrame=performance.now(),lastReplan=0,lastHUD=0;
 let terrainSeamPlans=new Map(),terrainSegmentMap=new Map(),lastTerrainTileSignature='';
+const terrainCliffMetrics=new Map();
 let built=0,disposed=0,maxBuildMs=0,pendingCollision=0,bootReady=false,diagnostic=null;
 const moveDebug={keydown:0,updates:0,blockedSlope:0,blockedUnloaded:0,lastIncline:null,lastInput:null};
 let hydro=null,hydroOverlay=null,hydroShown=false,regionalHydro=null;
@@ -168,19 +172,29 @@ function setPlanetColorMode(mode){
     ['biome','flux'].includes(inspector.mapTheme))renderInspectionMap();
 }
 function tintMountainSurface(palette,vertices,n,normals){
-  // Deterministic physical slope shading only: no fake texture or collision.
-  const rock=new THREE.Color(.29,.31,.34),ice=new THREE.Color(.92,.96,.99);
+  // Keep quantitative climate overlays readable: geology must not paint
+  // arbitrary dark rock over the temperature or rainfall diagnostics.
+  if(planetColorMode==='temperature'||planetColorMode==='precipitation')return;
+  // P1.4.1: rock exposure follows real gradient, even below the alpine
+  // snowline; world-space variations do not repeat at chunk boundaries.
+  const rock=new THREE.Color(),ice=new THREE.Color(.92,.96,.99);
+  const original=new THREE.Color();
   for(let i=0;i<n;i++){
     const x=vertices[3*i],y=vertices[3*i+1],z=vertices[3*i+2];
     const height=heightFromLocal(x,y,z);
-    if(height<1200)continue;
-    const slope=1-THREE.MathUtils.clamp(normals.getY(i),0,1);
-    const exposed=THREE.MathUtils.smoothstep(slope,.017,.27)*
-      THREE.MathUtils.smoothstep(height,1400,3200);
-    const snow=THREE.MathUtils.smoothstep(height,3650,6100);
-    const original=new THREE.Color(palette.getX(i),palette.getY(i),palette.getZ(i));
-    original.lerp(rock,.82*exposed);
-    original.lerp(ice,.74*snow*(1-exposed));
+    if(height<170)continue;
+    const exposed=exposedRockWeight(normals.getY(i),height);
+    if(exposed<.01&&height<3500)continue;
+    const direction=directionFromTangent(frame,x,z);
+    const large=coherentPlanetNoise(direction,2700,9817);
+    const fine=coherentPlanetNoise(direction,15500,9818);
+    const variation=THREE.MathUtils.clamp(1+.31*large+.17*fine,.78,1.24);
+    rock.setRGB(.26*variation,.27*variation,.29*variation);
+    const snow=THREE.MathUtils.smoothstep(height,3500,6050)*
+      (1-.72*exposed);
+    original.setRGB(palette.getX(i),palette.getY(i),palette.getZ(i));
+    original.lerp(rock,.96*exposed);
+    original.lerp(ice,.80*snow);
     palette.setXYZ(i,original.r,original.g,original.b);
   }
   palette.needsUpdate=true;
@@ -243,6 +257,16 @@ function terrainGeometry(m){
   g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));
   g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
   g.setIndex(idx);g.computeVertexNormals();
+  // Physics still uses the unchanged elevation field and base collision
+  // grid; only steep distant tiles receive analytical gradient normals.
+  if(m.analyticCliffNormals){
+    const normals=g.getAttribute('normal');
+    for(let i=0;i<n;i++){
+      const normal=physicalTerrainNormal(vertices[3*i],vertices[3*i+2],analyticGround,48);
+      normals.setXYZ(i,...normal);
+    }
+    normals.needsUpdate=true;
+  }
   // Reuse identical slope/snow tint when seasons recolor the same mesh.
   tintMountainSurface(g.getAttribute('color'),vertices,n,g.getAttribute('normal'));
   return g;
@@ -271,6 +295,12 @@ function makeMesh(tile){
   const regular=tileMesh(frame,tile,segments);
   const data=stitchTerrainTileBorders(regular,seam,
     (x,z)=>tangentPosition(frame,x,z));
+  const cliff=terrainCliffMetrics.get(tile.id);
+  // Restrict expensive geodetic gradient normals to real nearby cliffs.
+  // Distant broad tiles retain geometry-derived normals for phone budgets.
+  data.analyticCliffNormals=Boolean(cliff&&tile.size>=512&&
+    tile.size<=4096&&tile.distance<=13000&&
+    (cliff.maxGradient>.85||cliff.maxCurvatureMeters>165));
   const geom=terrainGeometry(data),mesh=new THREE.Mesh(geom,terrainMat);
   mesh.frustumCulled=true;mesh.material.wireframe=wire;
   scene.add(mesh);active.set(tile.id,{data,mesh,seamSignature:seam.signature});built++;
@@ -279,7 +309,8 @@ function makeMesh(tile){
 function clearTiles(){
   for(const {mesh} of active.values()){scene.remove(mesh);mesh.geometry.dispose();disposed++}
   active.clear();queue=[];wanted.clear();
-  terrainSeamPlans.clear();terrainSegmentMap.clear();lastTerrainTileSignature='';
+  terrainSeamPlans.clear();terrainSegmentMap.clear();terrainCliffMetrics.clear();
+  lastTerrainTileSignature='';
 }
 function planTiles(){
   const x=inspector.active?inspector.x:player.x,z=inspector.active?inspector.z:player.z;
@@ -293,7 +324,12 @@ function planTiles(){
   const nextSegments=new Map();
   for(const tile of list){
     const direction=directionFromTangent(frame,tile.x+tile.size/2,tile.z+tile.size/2);
-    nextSegments.set(tile.id,terrainLodSegments(tile,terrainHeight(direction)));
+    let roughness=terrainCliffMetrics.get(tile.id);
+    if(!roughness){
+      roughness=cliffTileMetrics(tile,analyticGround);
+      terrainCliffMetrics.set(tile.id,roughness);
+    }
+    nextSegments.set(tile.id,refinedCliffSegments(tile,terrainHeight(direction),roughness));
   }
   const segmentsForTile=tile=>nextSegments.get(tile.id);
   const nextSeams=new Map(list.map(tile=>[tile.id,
@@ -1988,6 +2024,24 @@ try{
       return {x,z,candidates,ground:findGround(x,z),analytic:analyticGround(x,z)};
     },
     revision:INSPECTION_REV,hydrologyCouplingRevision:COUPLING_REV,planetFoundationRevision:EARTH_LAB_REV,profile,survey,runAudit:()=>({profile:profile(),survey:survey(2048),activeTiles:active.size,collisionReady:!!findGround(player.x,player.z)}),
+    getCliffSurfaceStatus:()=>{
+      let refinedTiles=0,gradientNormalTiles=0,activeVertexCount=0;
+      let maxMeasuredGradient=0;
+      for(const [id,item] of active){
+        const base=terrainLodSegments(item.data.tile,
+          terrainHeight(directionFromTangent(frame,
+            item.data.tile.x+item.data.tile.size/2,
+            item.data.tile.z+item.data.tile.size/2)));
+        if(item.data.segments>base)refinedTiles++;
+        if(item.data.analyticCliffNormals)gradientNormalTiles++;
+        activeVertexCount+=item.data.vertices.length/3;
+        maxMeasuredGradient=Math.max(maxMeasuredGradient,
+          terrainCliffMetrics.get(id)?.maxGradient??0);
+      }
+      return {revision:CLIFF_SURFACE_REV,refinedTiles,gradientNormalTiles,
+        activeVertexCount,maxMeasuredGradient,collisionChunkMeters:CHUNK_METERS,
+        collisionChunkSegments:8,activeTiles:active.size};
+    },
     getTerrainSeamStatus:()=>{
       let stitchedCells=0,addedEdgeVertices=0,stitchedTiles=0;
       for(const {data} of active.values()){

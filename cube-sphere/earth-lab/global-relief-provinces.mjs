@@ -91,7 +91,11 @@ function provinceHeight(d,p){
  // NOT an independently rendered vertical plane or an overhang.
  const faultBelt=smooth((coherentPlanetNoise(d,185,salt+6)-.08)/.30);
  const faultCoord=coherentPlanetNoise(d,1530,salt+7);
- const fault=mask*faultBelt*790*(smooth((faultCoord+.045)/.09)-.5);
+ // A wider, gently warped transition prevents the renderer from turning
+ // sub-100m vertical height steps into parallel zigzag triangles. The
+ // escarpment remains a steep, physical heightfield slope (not a decal).
+ const faultWarp=.034*coherentPlanetNoise(d,790,salt+8);
+ const fault=mask*faultBelt*790*(smooth((faultCoord+faultWarp+.08)/.16)-.5);
  const ridgeMeters=crest+Math.max(0,fault);
  const valleyMeters=Math.min(hollow+Math.max(0,-fault),shoulder*.60);
  const upliftMeters=Math.max(0,shoulder+ridgeMeters-valleyMeters);
