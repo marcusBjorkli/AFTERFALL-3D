@@ -67,7 +67,7 @@ h1{font-size:16px;margin:0 0 3px}small{color:#bfd0c9}p{margin:4px 0}button{paddi
   const title=$('bootTitle'),symbol=$('bootSymbol'),hint=$('bootHint');
   const began=performance.now();
   let status='loading',percent=0,stage='Starter',errorCode=null;
-  let lastChange=began,hiddenSince=null,timer=null;
+  let lastChange=began,hiddenSince=null,pausedTotal=0,timer=null;
   const MAX_TOTAL_MS=120000,STALL_MS=30000;
 
   function render(){
@@ -121,12 +121,12 @@ h1{font-size:16px;margin:0 0 3px}small{color:#bfd0c9}p{margin:4px 0}button{paddi
   function tick(){
     if(status!=='loading'||document.hidden)return;
     const now=performance.now();
-    if(now-began>MAX_TOTAL_MS){fail(new Error('Oppstarten overskred maksimal tidsgrense (120 sekunder).'),'STARTUP_TIMEOUT');return}
+    if(now-began-pausedTotal>MAX_TOTAL_MS){fail(new Error('Oppstarten overskred 120 sekunder aktiv tid.'),'STARTUP_TIMEOUT');return}
     if(now-lastChange>STALL_MS){fail(new Error('Ingen målbar fremgang de siste 30 sekundene.'),'STARTUP_STALLED')}
   }
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden)hiddenSince=performance.now();
-    else if(hiddenSince!==null){const delta=performance.now()-hiddenSince;lastChange+=delta;hiddenSince=null}
+    else if(hiddenSince!==null){const delta=performance.now()-hiddenSince;lastChange+=delta;pausedTotal+=delta;hiddenSince=null}
   });
   window.addEventListener('error',event=>{
     if(event.error)fail(event.error,'UNHANDLED_SCRIPT_ERROR');
