@@ -971,15 +971,22 @@ function updateErosionPilotDisplay(){
   if(!el)return;
   el.hidden=erosionPilotStatus.state==='idle';
   if(erosionPilotStatus.state==='running')
-    el.textContent='P1.5.2 · '+erosionPilotStatus.stage+
+    el.textContent='P1.5.3 · '+erosionPilotStatus.stage+
       '\nHydrologisk analyse kjører utenfor WebGL-tråden. Terrenget endres ikke.';
   else if(erosionPilotStatus.state==='error')
-    el.textContent='P1.5.2 · Beregningsfeil: '+erosionPilotStatus.error;
+    el.textContent='P1.5.3 · Beregningsfeil: '+erosionPilotStatus.error;
   else if(erosionPilotResult){
     const s=erosionPilotResult.summary,h=erosionPilotResult.coupledHydrology;
     const g=erosionPilotResult.globalCoupling;
     const b=erosionPilotResult.regionalHandoff;
-    el.textContent='P1.5.2 · ErosionGenerator – global/regional hydrologisk kobling'+
+    const c=erosionPilotResult.planetaryBoundary;
+    el.textContent='P1.5.3 · ErosionGenerator – planetariske innløpskandidater'+
+      (erosionPilotResult.globalInletReference?' · GLOBALT INNLØPSFELT':'')+
+      '\nH.5.1 → 256 km: '+c.enteringEdges+' innløp, '+c.outgoingEdges+
+      ' utløp; '+c.candidateInletCount+' geodetisk matchede 2km porter'+
+      '\nH.5.1 månedlig Q inn: '+(c.month.boundaryIncomingM3/1e6).toFixed(2)+
+      ' mill. m³ · uløst: '+(c.month.unresolvedM3/1e6).toFixed(2)+
+      ' mill. m³ · global grensebudsjettfeil '+c.month.relativeCoarseWaterBudgetError.toExponential(2)+
       (erosionPilotResult.wetReference?' · VÅTT REFERANSEFELT':' · SPILLERPOSISJON')+
       '\n256 km / 2 km → 128 km / 1 km → 32 km / 250 m'+
       '\nGeodetiske 256→128 km innløpsporter: '+b.outerPerimeterGateCount+
@@ -997,8 +1004,9 @@ function updateErosionPilotDisplay(){
       ' · sedimentbudsjett avvik '+s.sedimentBudgetRelativeError.toExponential(2)+
       '\nH.5.2.1 regionlenker: '+h.crossRegionLinks+
       ' · interne endepunkt '+h.internalSeamTerminals+
-      '\nVIKTIG: Dette er en regional numerisk forhåndsvisning, IKKE en gravd elv.'+
-      ' Globalt tilsig over ytre 256 km er ennå ikke koblet til lokale porter.';
+      '\nVIKTIG: Globalt Q er geodetisk kartlagt, men IKKE importert i '+
+      'lokal 2km avrenning (potensielt overlappende klimakilder).'+
+      ' Ingen fysisk graving eller globalt ferdig 250m-elvenett.';
   }
 }
 function requestErosionPilot(options={}){
@@ -1020,11 +1028,13 @@ function requestErosionPilot(options={}){
           summary:data.summary,coupledHydrology:data.coupledHydrology,
           globalCoupling:data.globalCoupling,
           regionalHandoff:data.regionalHandoff,
+          planetaryBoundary:data.planetaryBoundary,
           crossSection:data.crossSection,
           anchorDirection:data.anchorDirection,durationMs:data.durationMs,
-          wetReference:Boolean(data.wetReference)
+          wetReference:Boolean(data.wetReference),
+          globalInletReference:Boolean(data.globalInletReference)
         };
-        erosionPilotStatus={state:'ready',stage:'256→128→32 km vannføring kontrollert · global coarse-grense åpen',error:null};
+        erosionPilotStatus={state:'ready',stage:'H.5.1 global grensekryssing kontrollert · Q-import avventer klimapartisjon',error:null};
       }else if(data?.type==='erosionError'){
         erosionPilotStatus={state:'error',stage:'Modellen feilet',error:data.message};
       }
@@ -1036,7 +1046,8 @@ function requestErosionPilot(options={}){
       updateErosionPilotDisplay();
     });
     erosionPilotWorker.postMessage({type:'erosion',anchorDirection:anchor,month,
-      wetReference:Boolean(options?.wetReference)});
+      wetReference:Boolean(options?.wetReference),
+      globalInletReference:Boolean(options?.globalInletReference)});
   }catch(error){
     erosionPilotStatus={state:'error',stage:'Kunne ikke starte',error:String(error)};
     updateErosionPilotDisplay();
@@ -1788,6 +1799,7 @@ function initInput(){
   $('pipelineAudit').onclick=runPipelineAudit;
   $('erosionPilot').onclick=()=>requestErosionPilot();
   $('erosionPilotWet').onclick=()=>requestErosionPilot({wetReference:true});
+  $('erosionPilotGlobal').onclick=()=>requestErosionPilot({globalInletReference:true});
   $('mountainNext').onclick=travelToNextMountainView;
   $('mountainPeakGlobe').onclick=focusHighestSummitOnGlobe;
   $('mountainPeakView').onclick=travelToHighestSummitView;
@@ -2016,6 +2028,7 @@ try{
     getErosionPilotSummary:()=>erosionPilotResult?.summary??null,
     getGlobalHydrologyCoupling:()=>erosionPilotResult?.globalCoupling??null,
     getRegionalHydrologyHandoff:()=>erosionPilotResult?.regionalHandoff??null,
+    getPlanetaryBoundaryGates:()=>erosionPilotResult?.planetaryBoundary??null,
     getErosionPilotCrossSection:()=>erosionPilotResult?.crossSection??[],
     requestErosionPilot,
     getPipelineAudit:()=>pipelineAuditResult,

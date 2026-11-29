@@ -1,4 +1,4 @@
-/* AFTERFALL P1.5.2 – conservative triple-nested hydrologic erosion
+/* AFTERFALL P1.5.3 – global boundary flow audit + triple-nested erosion
  * pilot. H.5.2.1 produces the SAME 250m receiver graph and modelled
  * monthly discharge used to inspect rivers. Erosion only returns a preview
  * and a sediment ledger: production terrain is NOT modified until full
@@ -8,11 +8,13 @@ import {buildCalibratedEarthHydrology} from './hydrology-calibration.mjs';
 import {buildGlobalRegionalHydrology} from './global-regional-hydrology-p152.mjs';
 import {buildPlanetaryClimateHydrology} from './planetary-hydrology-h51.mjs';
 import {buildGlobalHydrologyCoupling} from './global-hydrology-coupling-p151.mjs';
+import {buildPlanetaryBoundaryGates}
+ from './planetary-boundary-gates-p153.mjs';
 import {buildH521ErosionPilot,erosionPilotSample}
   from './erosion-generator.mjs';
 import {directionFromTangent,createTangentFrame,preErosionTerrainHeight}
   from './earth-model.mjs';
-let calibratedGraph=null,planetaryCoupling=null;
+let calibratedGraph=null,planetaryCoupling=null,planetaryModel=null;
 self.addEventListener('message',({data})=>{
  if(data?.type!=='erosion')return;
  try{
@@ -33,11 +35,13 @@ self.addEventListener('message',({data})=>{
    if(!planetaryCoupling){
      self.postMessage({type:'erosionStage',
        stage:'P1.5.1: sammenkobler hele planetens seks Cube-Sphere-sider'});
-     const planetary=buildPlanetaryClimateHydrology(calibratedGraph);
-     planetaryCoupling=buildGlobalHydrologyCoupling(calibratedGraph,planetary);
+     planetaryModel=buildPlanetaryClimateHydrology(calibratedGraph);
+     planetaryCoupling=buildGlobalHydrologyCoupling(calibratedGraph,planetaryModel);
    }
-   const erosionAnchor=data.wetReference===true?
-     calibratedGraph.graph.nodes[2973].direction:data.anchorDirection;
+   const erosionAnchor=data.globalInletReference===true?
+     calibratedGraph.graph.nodes[2537].direction:
+     data.wetReference===true?
+       calibratedGraph.graph.nodes[2973].direction:data.anchorDirection;
    if(data.wetReference===true&&
       calibratedGraph.graph.nodes[2973].elevation<=0)
      throw Error('Wet reference node must remain above sea level');
@@ -49,6 +53,12 @@ self.addEventListener('message',({data})=>{
      onStage:stage=>self.postMessage({type:'erosionStage',stage})
    });
    const h=hierarchy.inner;
+   self.postMessage({type:'erosionStage',
+     stage:'P1.5.3: kartlegger H.5.1 globale vannføringskanter til 256km rand'});
+   const boundary=buildPlanetaryBoundaryGates(
+     calibratedGraph,planetaryModel,planetaryCoupling,{
+       anchorDirection:erosionAnchor,heightAt:preErosionTerrainHeight
+     });
    self.postMessage({type:'erosionStage',
      stage:'Kobler månedsvannføring og D8 til fysisk erosjonsmodell'});
    const field=buildH521ErosionPilot(h,{month:data.month,
@@ -76,6 +86,23 @@ self.addEventListener('message',({data})=>{
    const audit=planetaryCoupling.summary;
    const result={
      summary:field.summary,
+     planetaryBoundary:{
+       revision:boundary.summary.revision,
+       coarseNodesInside:boundary.summary.canonicalGlobalNodesInside,
+       enteringEdges:boundary.summary.canonicalGlobalIncomingEdges,
+       outgoingEdges:boundary.summary.canonicalGlobalOutgoingEdges,
+       overCubeFaceEdges:boundary.summary.crossCubeFaceIncomingEdges,
+       candidateInletCount:boundary.summary.matchedCandidateInletCount,
+       unmatchedEdges:boundary.summary.unmatchedCoarseCrossingCount,
+       maxBudgetError:boundary.summary.maxCoarseRelativeBudgetError,
+       mappedInto2KmCandidates:boundary.summary.globalCoarseQMappedToCandidateGates,
+       sourceOwnershipResolved:boundary.summary.runoffSourceOwnershipReconciled,
+       importedInto256KmModel:boundary.summary.importedIntoPhysical256kmModel,
+       authoritative250mRivers:boundary.summary.globallyAuthoritative250mRiverLocations,
+       month:boundary.atMonth(data.month),
+       gates:boundary.matchedGateReport(data.month).slice(0,60),
+       warning:boundary.summary.warning
+     },
      regionalHandoff:{
        revision:hierarchy.summary.revision,
        outerSpanKm:hierarchy.summary.outerSpanKm,
@@ -118,6 +145,7 @@ self.addEventListener('message',({data})=>{
      },
      crossSection,anchorDirection:erosionAnchor,
      wetReference:Boolean(data.wetReference),
+     globalInletReference:Boolean(data.globalInletReference),
      durationMs:Math.round(performance.now()-started)
    };
    self.postMessage({type:'erosionResult',...result});

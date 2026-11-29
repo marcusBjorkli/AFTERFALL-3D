@@ -17,7 +17,7 @@ const make=(sizeMeters=8000)=>buildRegionalHydrology(anchor,{
 const near=(a,b,tol=1e-8)=>assert.ok(Math.abs(a-b)<=tol,a+' != '+b);
 
 test('ER01: P1.5 receives immutable upstream drainage graph and no false global world changes',()=>{
- assert.equal(EROSION_GENERATOR_REV,'AF.EG.P1.5.2');
+ assert.equal(EROSION_GENERATOR_REV,'AF.EG.P1.5.3');
  assert.equal(EROSION_GENERATOR_PROFILE.regionalIncisionPilotImplemented,true);
  assert.equal(EROSION_GENERATOR_PROFILE.incisionImplemented,false);
  assert.equal(EROSION_GENERATOR_PROFILE.globallyApplied,false);

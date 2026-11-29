@@ -1,4 +1,4 @@
-/* AFTERFALL P1.5.2 – three-tier flow-guided erosion foundation.
+/* AFTERFALL P1.5.3 – global-to-local gate audit, flow-guided regional erosion.
  *
  * Hydrology FIRST: consume a pre-erosion, acyclic D8 priority-flood receiver
  * graph. Source incision is constrained by upstream catchment and hydraulic
@@ -9,8 +9,8 @@
  * It cannot silently change the globe, coastline, player collision or the
  * existing H.5.2.1 river network. No fake noise-only river channels.
  */
-export const EROSION_GENERATOR_REV='AF.EG.P1.5.2';
-export const EROSION_STATUS='hierarchical-256-to-128-to-32km-inlet-verified-incision-pilot';
+export const EROSION_GENERATOR_REV='AF.EG.P1.5.3';
+export const EROSION_STATUS='planetary-gate-geodesic-audited-source-overlap-pending';
 const finite=Number.isFinite;
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 const smooth=x=>{const u=clamp(x);return u*u*(3-2*u)};
@@ -239,6 +239,9 @@ export const EROSION_GENERATOR_PROFILE=Object.freeze({
  local128KmBoundaryDischargeStillUnknown:false,
  outer256KmBoundaryDischargeStillUnknown:true,
  threeTierRegionalInletsVerified:true,
+ planetaryBoundaryCandidateAuditImplemented:true,
+ globalCoarseTo2KmRunoffOwnershipResolved:false,
+ globalCoarseQImportedIntoLocalClimate:false,
  incisionImplemented:false, // globally: intentionally false
  regionalIncisionPilotImplemented:true,
  globallyApplied:false,
@@ -246,7 +249,7 @@ export const EROSION_GENERATOR_PROFILE=Object.freeze({
  sedimentTransportLedgerImplemented:true,
  sedimentDepositionImplemented:false,
  outputMatchesTerrainGenerator:true,
- pending:'P1.5.2 closes 256km/2km → 128km/1km → 32km/250m regional inflow budgets. Global ~313km/H.5.1 water is NOT geodetically remapped into the 256km outer boundary. Permanent global excavation remains disabled.'
+ pending:'P1.5.3 maps global H.5.1 great-circle fluxes onto 256km boundary and candidate 2km land gates. Coarse catchment-runoff cells overlap local 2km climate. Fluxes are AUDIT ONLY until ownership/double-counting and coherent global DEM routing are resolved.'
 });
 
 /** Adapter to ACTUAL H.5.2.1 nested 128 km → 32 km / 250 m receiver graph.

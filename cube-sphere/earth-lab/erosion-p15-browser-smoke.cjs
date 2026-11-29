@@ -42,15 +42,21 @@ const port=Number(process.env.EARTHLAB_TEST_PORT||38748);
      return {status:a.getErosionPilotStatus(),
        global:a.getGlobalHydrologyCoupling(),
        regional:a.getRegionalHydrologyHandoff(),
+       boundary:a.getPlanetaryBoundaryGates(),
        summary:a.getErosionPilotSummary(),
        cross:a.getErosionPilotCrossSection(),
        profile:a.profile(),
        fov:a.getFirstPersonCamera().verticalDegrees};
    });
    assert.equal(out.status.state,'ready',JSON.stringify(out.status));
-   assert.equal(out.summary.revision,'AF.EG.P1.5.2');
+   assert.equal(out.summary.revision,'AF.EG.P1.5.3');
    assert.equal(out.summary.integration,'H.5.2.1 nested monthly modeled discharge');
    assert.equal(out.summary.hierarchicalRegionalFluxVerified,true);
+   assert.equal(out.boundary.revision,'AF.HYDRO.P1.5.3.PLANET-GATES');
+   assert.equal(out.boundary.authoritative250mRivers,false);
+   assert.equal(out.boundary.sourceOwnershipResolved,false);
+   assert.equal(out.boundary.importedInto256KmModel,false);
+   assert.ok(out.boundary.month.relativeCoarseWaterBudgetError<1e-8);
    assert.equal(out.regional.revision,'AF.HYDRO.HIERARCHICAL.P1.5.2');
    assert.equal(out.regional.outerSpanKm,256);
    assert.equal(out.regional.middleSpanKm,128);
