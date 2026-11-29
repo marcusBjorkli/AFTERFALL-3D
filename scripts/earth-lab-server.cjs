@@ -40,6 +40,7 @@ const REQUIRED=[
   'cube-sphere/earth-lab/hydrology-calibration.mjs',
   'cube-sphere/earth-lab/regional-hydrology.mjs',
   'cube-sphere/earth-lab/coupled-hydrology.mjs',
+  'cube-sphere/earth-lab/hydrology-inspector.mjs',
   'cube-sphere/planet-scale.mjs'
 ];
 function send(res,code,body,type='text/plain; charset=utf-8',method='GET'){

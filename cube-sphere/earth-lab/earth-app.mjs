@@ -8,20 +8,24 @@ import {drainageSummary} from './hydrology-model.mjs';
 import {buildCalibratedEarthHydrology,calibratedSummary} from './hydrology-calibration.mjs';
 import {buildRegionalHydrology,summarizeRegionalHydrology} from './regional-hydrology.mjs';
 import {buildCoupledRegionalHydrology,summarizeCoupling,COUPLING_REV} from './coupled-hydrology.mjs';
+import {INSPECTION_REV,buildHydrologyInspectionGeometry,panInspection,zoomInspection} from './hydrology-inspector.mjs';
 
 const $=id=>document.getElementById(id);
 const boot=window.AFTERFALL_LOADING;
 if(!boot)throw new Error('Boot controller is unavailable');
 boot.advance('modules',22,'Grafikkmoduler lastet');
 const background=0xa9c1ce;
-let renderer,camera,scene,globeScene,globeCamera,globeMesh;
+let renderer,camera,inspectionCamera,scene,globeScene,globeCamera,globeMesh;
 let frame,spawn,player,globe=false,globeZoom=9,globeRot=0;
 let keys=new Set(),lookDrag=null,stickDrag=null,axes={x:0,z:0},runTouch=false,wire=false;
 const active=new Map();let queue=[],wanted=new Set(),fps=0,lastFrame=performance.now(),lastReplan=0,lastHUD=0;
 let built=0,disposed=0,maxBuildMs=0,pendingCollision=0,bootReady=false,diagnostic=null;
 const moveDebug={keydown:0,updates:0,blockedSlope:0,blockedUnloaded:0,lastIncline:null,lastInput:null};
 let hydro=null,hydroOverlay=null,hydroShown=false,regionalHydro=null;
-let coupled=null,coupledOverlay=null,coupledShown=false;
+let coupled=null,coupledOverlay=null,coupledShown=false,guideStats=null,guideBuildMs=0;
+const inspector={active:false,x:0,z:0,yaw:0,tilt:1.17,altitude:1400,
+  wasCoupledShown:false,drag:null,renderedFrames:0};
+let defaultFog=null,lastInspectionStatus=0;
 const terrainMat=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:1,metalness:0});
 const fogColor=new THREE.Color(background);
 
@@ -93,7 +97,7 @@ function clearTiles(){
   active.clear();queue=[];wanted.clear();
 }
 function planTiles(){
-  const list=selectTiles(player.x,player.z);
+  const list=selectTiles(inspector.active?inspector.x:player.x,inspector.active?inspector.z:player.z);
   const ids=new Set(list.map(t=>t.id));wanted=ids;
   for(const [id,r] of active)if(!ids.has(id)){scene.remove(r.mesh);r.mesh.geometry.dispose();active.delete(id);disposed++}
   queue=list.filter(t=>!active.has(t.id)); // nearest + fine before distant
@@ -124,6 +128,7 @@ function processQueue(){
 }
 function rebase(){
   // Re-anchor CPU Float64 ECEF -> local frame before GPU coordinates grow.
+  if(inspector.active)setInspection(false);
   const newDirection=directionFromTangent(frame,player.x,player.z);
   frame=createTangentFrame(newDirection);player.x=0;player.z=0;
   clearCoupledOverlay();
@@ -161,6 +166,38 @@ function jump(){
   if(globe||player.verticalOffset>0||!findGround(player.x,player.z))return;
   player.verticalSpeed=Math.sqrt(2*9.81*1.1);
   player.verticalOffset=.001;
+}
+function updateInspectionCamera(dt){
+  if(!inspector.active)return;
+  let mx=0,mz=0;
+  if(keys.has('a')||keys.has('arrowleft'))mx--;
+  if(keys.has('d')||keys.has('arrowright'))mx++;
+  if(keys.has('w')||keys.has('arrowup'))mz++;
+  if(keys.has('s')||keys.has('arrowdown'))mz--;
+  const next=panInspection(inspector,inspector.yaw,mx,mz,inspector.altitude,dt,
+    {fast:keys.has('shift')||runTouch});
+  inspector.x=next.x;inspector.z=next.z;
+  if(keys.has('q'))inspector.altitude=zoomInspection(inspector.altitude,-dt*2.6);
+  if(keys.has('e'))inspector.altitude=zoomInspection(inspector.altitude,dt*2.6);
+  const ground=analyticGround(inspector.x,inspector.z);
+  const radius=inspector.altitude/Math.tan(inspector.tilt);
+  inspectionCamera.position.set(
+    inspector.x-Math.sin(inspector.yaw)*radius,
+    ground+inspector.altitude,
+    inspector.z-Math.cos(inspector.yaw)*radius);
+  inspectionCamera.lookAt(inspector.x,ground,inspector.z);
+  inspector.renderedFrames++;
+  if(performance.now()-lastInspectionStatus>300){
+    lastInspectionStatus=performance.now();
+    $('inspectionView').textContent=
+      'Høyde: '+Math.round(inspector.altitude)+' m   Retning: '+
+        Math.round((inspector.yaw*180/Math.PI+360)%360)+'°'+
+      '\nUtsnitt X / Z: '+inspector.x.toFixed(0)+' / '+inspector.z.toFixed(0)+' m'+
+      '\nElvesegmenter: '+(guideStats?.drapedSegments??0)+
+      ' · Piler: '+(guideStats?.arrows??0)+
+      '\nOvergangsløp: '+(coupled?.summary.crossRegionReaches??0)+
+      ' · Generering: '+guideBuildMs.toFixed(0)+' ms';
+  }
 }
 function updateCamera(){
   if(globe)return;
@@ -261,39 +298,115 @@ function ensureCoupledModel(){
   }
   return coupled;
 }
+function makeInspectionMesh(vertices,color,order,opacity=1){
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+  const mesh=new THREE.Mesh(g,new THREE.MeshBasicMaterial({
+    color,side:THREE.DoubleSide,transparent:opacity<1,opacity,
+    depthWrite:false,depthTest:false,fog:false
+  }));
+  mesh.renderOrder=order;
+  return mesh;
+}
 function ensureCoupledOverlay(){
   if(coupledOverlay)return;
-  const model=ensureCoupledModel(),group=new THREE.Group();
-  const palette={minor:0xffbb70,tributary:0xff7c9c,mainstem:0xe37dff};
+  const start=performance.now(),model=ensureCoupledModel();
+  const guide=buildHydrologyInspectionGeometry(model,{sampleStepMeters:110,arrowEvery:4});
+  const group=new THREE.Group();
+  const palette={
+    minor:0xffb951,
+    tributary:0x52dcf6,
+    mainstem:0xf48df1
+  };
   for(const kind of ['minor','tributary','mainstem']){
-    const positions=[];
-    for(const edge of model.riverEdges){
-      if(edge.riverClass!==kind)continue;
-      const a=edge.fromLocal,b=edge.toLocal,segments=Math.max(1,Math.ceil(edge.distanceMeters/100));
-      const endpoint=(t)=>{
-        const x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t;
-        const d=directionFromTangent(model.frame,x,z);
-        return worldToTangent(frame,d,terrainHeight(d)+1);
-      };
-      let prev=endpoint(0);
-      for(let i=1;i<=segments;i++){
-        const next=endpoint(i/segments);
-        positions.push(...prev,...next);
-        prev=next;
-      }
-    }
-    if(!positions.length)continue;
-    const geometry=new THREE.BufferGeometry();
-    geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-    group.add(new THREE.LineSegments(geometry,new THREE.LineBasicMaterial({
-      color:palette[kind],transparent:true,opacity:.88,depthTest:false
-    })));
+    const data=guide.groups[kind];
+    if(!data.fill.length)continue;
+    group.add(makeInspectionMesh(data.outline,0x101b28,51,.95));
+    group.add(makeInspectionMesh(data.fill,palette[kind],52,.96));
   }
-  group.name='Hydrologi – diagnostiske linjer, IKKE vannflater';
+  const arrows=makeInspectionMesh(guide.arrows,0xf5f7c8,55,.99);
+  arrows.userData.inspectionOnly=true;
+  arrows.visible=inspector.active;
+  group.add(arrows);
+  const borders=makeInspectionMesh(guide.boundaries,0x77ffe0,54,.94);
+  borders.userData.inspectionOnly=true;
+  borders.visible=inspector.active;
+  group.add(borders);
+  group.name='Hydrologi – brede diagnostiske løp, IKKE vann';
   scene.add(group);
   coupledOverlay=group;
+  guideStats=guide.stats;
+  guideBuildMs=performance.now()-start;
+}
+function setInspection(flag){
+  const enabled=Boolean(flag);
+  if(enabled===inspector.active||(!bootReady&&enabled))return;
+  if(enabled){
+    if(globe)setGlobe(false);
+    if(document.pointerLockElement)document.exitPointerLock?.();
+    inspector.x=player.x;inspector.z=player.z;
+    inspector.yaw=player.yaw;
+    inspector.tilt=1.17;
+    inspector.altitude=1400;
+    inspector.wasCoupledShown=coupledShown;
+    inspector.renderedFrames=0;
+    inspector.active=true;
+    coupledShown=true;
+    ensureCoupledOverlay();
+    coupledOverlay.visible=true;
+    for(const mesh of coupledOverlay.children)
+      if(mesh.userData.inspectionOnly)mesh.visible=true;
+    scene.fog=null;
+    $('inspectionPanel').hidden=false;
+    $('reticle').style.display='none';
+    $('inspect').setAttribute('aria-pressed','true');
+    $('inspect').textContent='Avslutt inspeksjon';
+    $('coupled').textContent='Skjul regionalt nett';
+    document.body.classList.add('is-inspecting');
+    $('coupled').disabled=true;
+    updateInspectionCamera(0);
+    planTiles();
+  }else{
+    inspector.active=false;
+    inspector.drag=null;
+    scene.fog=defaultFog;
+    coupledShown=inspector.wasCoupledShown;
+    if(coupledOverlay){
+      coupledOverlay.visible=coupledShown;
+      for(const mesh of coupledOverlay.children)
+        if(mesh.userData.inspectionOnly)mesh.visible=false;
+    }
+    $('inspectionPanel').hidden=true;
+    $('reticle').style.display=globe?'none':'block';
+    $('inspect').setAttribute('aria-pressed','false');
+    $('inspect').textContent='🔎 Inspeksjonsmodus';
+    $('coupled').textContent=coupledShown?'Skjul regionalt nett':'Koblede regioner';
+    document.body.classList.remove('is-inspecting');
+    $('coupled').disabled=false;
+    keys.clear();
+    planTiles();
+  }
+}
+function resetInspection(){
+  if(!inspector.active)return;
+  inspector.x=player.x;inspector.z=player.z;
+  inspector.yaw=player.yaw;inspector.tilt=1.17;
+  inspector.altitude=1400;
+  updateInspectionCamera(0);
+}
+function inspectionStatus(){
+  return {
+    revision:INSPECTION_REV,active:inspector.active,
+    x:inspector.x,z:inspector.z,
+    yaw:inspector.yaw,tilt:inspector.tilt,
+    altitudeMeters:inspector.altitude,renderedFrames:inspector.renderedFrames,
+    guideBuildMs,guideGeometry:guideStats,
+    playerFrozenWhenInspecting:true,
+    physicalWaterMeshes:false
+  };
 }
 function setGlobe(flag){
+  if(flag&&inspector.active)setInspection(false);
   globe=flag;
   $('toggleGlobe').textContent=globe?'Tilbake til spiller':'Globus';
   $('reticle').style.display=globe?'none':'block';
@@ -312,14 +425,43 @@ function lookMove(dx,dy,sensitivity=.004){
 function initInput(){
   document.addEventListener('keydown',e=>{
     if(e.target.matches('input,textarea,select'))return;
+    if(inspector.active){
+      if(e.key==='Escape'){setInspection(false);e.preventDefault();return}
+      if(e.code==='Space'){e.preventDefault();return}
+      if(['w','a','s','d','q','e','shift','arrowleft','arrowright','arrowup','arrowdown']
+          .includes(e.key.toLowerCase()))e.preventDefault();
+    }
     if(e.code==='Space'){if(!e.repeat)jump();e.preventDefault();return}
     if(e.key.toLowerCase()==='v'&&!e.repeat){setGlobe(!globe);return}
     keys.add(e.key.toLowerCase());moveDebug.keydown++;
   });
   document.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
   window.addEventListener('blur',()=>keys.clear());
-  renderer.domElement.addEventListener('click',()=>{if(!globe&&matchMedia('(pointer:fine)').matches){try{const p=renderer.domElement.requestPointerLock?.();p?.catch?.(()=>{})}catch{}}});
-  document.addEventListener('mousemove',e=>{if(document.pointerLockElement===renderer.domElement&&!globe)lookMove(e.movementX,e.movementY,.002)});
+  renderer.domElement.addEventListener('click',()=>{if(!globe&&!inspector.active&&matchMedia('(pointer:fine)').matches){try{const p=renderer.domElement.requestPointerLock?.();p?.catch?.(()=>{})}catch{}}});
+  document.addEventListener('mousemove',e=>{if(document.pointerLockElement===renderer.domElement&&!globe&&!inspector.active)lookMove(e.movementX,e.movementY,.002)});
+  renderer.domElement.addEventListener('pointerdown',e=>{
+    if(!inspector.active)return;
+    inspector.drag={id:e.pointerId,x:e.clientX,y:e.clientY};
+    renderer.domElement.setPointerCapture?.(e.pointerId);
+    e.preventDefault();
+  });
+  renderer.domElement.addEventListener('pointermove',e=>{
+    if(!inspector.active||!inspector.drag||inspector.drag.id!==e.pointerId)return;
+    const dx=e.clientX-inspector.drag.x,dy=e.clientY-inspector.drag.y;
+    inspector.yaw-=dx*.006;
+    inspector.tilt=THREE.MathUtils.clamp(inspector.tilt+dy*.004,.60,1.48);
+    inspector.drag.x=e.clientX;inspector.drag.y=e.clientY;
+    e.preventDefault();
+  });
+  for(const kind of ['pointerup','pointercancel','lostpointercapture'])
+    renderer.domElement.addEventListener(kind,e=>{
+      if(inspector.drag?.id===e.pointerId)inspector.drag=null;
+    });
+  renderer.domElement.addEventListener('wheel',e=>{
+    if(!inspector.active)return;
+    inspector.altitude=zoomInspection(inspector.altitude,Math.sign(e.deltaY)*.75);
+    e.preventDefault();
+  },{passive:false});
   const look=$('lookZone');
   look.addEventListener('pointerdown',e=>{lookDrag={id:e.pointerId,x:e.clientX,y:e.clientY};look.setPointerCapture(e.pointerId);e.preventDefault()});
   look.addEventListener('pointermove',e=>{if(!lookDrag||lookDrag.id!==e.pointerId)return;lookMove(e.clientX-lookDrag.x,e.clientY-lookDrag.y,.004);lookDrag.x=e.clientX;lookDrag.y=e.clientY;e.preventDefault()});
@@ -340,6 +482,17 @@ function initInput(){
   for(const event of ['pointerup','pointercancel','lostpointercapture'])$('run').addEventListener(event,()=>runTouch=false);
   $('toggleGlobe').onclick=()=>setGlobe(!globe);
   $('wire').onclick=()=>{wire=!wire;terrainMat.wireframe=wire};
+  $('inspect').onclick=()=>setInspection(!inspector.active);
+  $('inspectExit').onclick=()=>setInspection(false);
+  $('inspectReset').onclick=resetInspection;
+  $('inspectMinus').onclick=()=>{
+    inspector.altitude=zoomInspection(inspector.altitude,-1);
+    updateInspectionCamera(0);
+  };
+  $('inspectPlus').onclick=()=>{
+    inspector.altitude=zoomInspection(inspector.altitude,1);
+    updateInspectionCamera(0);
+  };
   $('coupled').onclick=()=>{
     if(globe)setGlobe(false);
     coupledShown=!coupledShown;
@@ -366,7 +519,7 @@ function initInput(){
       minStreamCells:12,minStreamCatchmentKm2:2,
       tributaryCells:40,mainstemCells:120
     });
-    diagnostic={...profile(),survey:s,continentalRelief:continentalReliefSurvey(2048),hydrology:hydro?drainageSummary(hydro.drainage):null,hydrologyCalibration:hydro?calibratedSummary(hydro.drainage):null,regionalHydrology:summarizeRegionalHydrology(regionalHydro),coupledHydrology:summarizeCoupling(ensureCoupledModel()),tiles:{active:active.size,pending:queue.length},
+    diagnostic={...profile(),survey:s,continentalRelief:continentalReliefSurvey(2048),hydrology:hydro?drainageSummary(hydro.drainage):null,hydrologyCalibration:hydro?calibratedSummary(hydro.drainage):null,regionalHydrology:summarizeRegionalHydrology(regionalHydro),coupledHydrology:summarizeCoupling(ensureCoupledModel()),inspection:inspectionStatus(),tiles:{active:active.size,pending:queue.length},
       player:{x:player.x,z:player.z,collisionFromMesh:!!near,collisionTileMeters:near?.size??null},
       note:'Browser/WebGL appearance, streaming and collision require manual verification'};
     $('report').textContent=JSON.stringify(diagnostic,null,2);
@@ -376,18 +529,19 @@ function animate(t){
   const raw=t-lastFrame,last=performance.now(),dt=raw>1000?0:Math.min(.05,Math.max(0,raw/1000));lastFrame=t;
   fps=fps*.92+(raw>0?1000/raw:.0)*.08;
   if(!document.hidden){
-    if(!globe&&bootReady)updatePlayer(dt);
+    if(!globe&&!inspector.active&&bootReady)updatePlayer(dt);
     if(performance.now()-lastReplan>220){lastReplan=performance.now();planTiles()}
-    processQueue();updateCamera();
+    processQueue();
+    if(inspector.active)updateInspectionCamera(dt);else updateCamera();
     if(globe){
       globeMesh.rotation.y+=dt*.09;
       globeCamera.position.set(Math.sin(globeRot)*globeZoom,2.2,Math.cos(globeRot)*globeZoom);
       globeCamera.lookAt(0,0,0);renderer.render(globeScene,globeCamera);
-    }else renderer.render(scene,camera);
+    }else renderer.render(scene,inspector.active?inspectionCamera:camera);
     if(t-lastHUD>400){
       lastHUD=t;
       const q=directionFromTangent(frame,player.x,player.z),s=terrainSample(q),g=findGround(player.x,player.z);
-      $('position').textContent=(globe?'Globus':'Spiller')+' · kote '+s.heightMeters.toFixed(1)+' m · '+s.relief;
+      $('position').textContent=(globe?'Globus':inspector.active?'Inspeksjon':'Spiller')+' · kote '+s.heightMeters.toFixed(1)+' m · '+s.relief;
       $('metrics').textContent='Fysisk R: '+(R/1000).toLocaleString('nb-NO')+' km | seed '+EARTH_SEED+
         '\nFPS: '+fps.toFixed(0)+' | aktive tiles: '+active.size+' | i kø: '+queue.length+
         '\nLokale 64 m chunks: '+[...active.values()].filter(x=>x.data.tile.size===CHUNK_METERS).length+
@@ -411,10 +565,11 @@ try{
   renderer.setSize(innerWidth,innerHeight);
   renderer.outputColorSpace=THREE.SRGBColorSpace;
   document.body.insertBefore(renderer.domElement,document.body.firstChild);
-  scene=new THREE.Scene();scene.background=fogColor;scene.fog=new THREE.FogExp2(fogColor,.00020);
+  scene=new THREE.Scene();scene.background=fogColor;scene.fog=new THREE.FogExp2(fogColor,.00020);defaultFog=scene.fog;
   const ambient=new THREE.HemisphereLight(0xe4f4ff,0x72805c,2.0);scene.add(ambient);
   const sun=new THREE.DirectionalLight(0xfff1cc,2.5);sun.position.set(-2000,4000,1400);scene.add(sun);
   camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.08,35000);
+  inspectionCamera=new THREE.PerspectiveCamera(66,innerWidth/innerHeight,1,50000);
   globeScene=new THREE.Scene();globeScene.background=new THREE.Color(0x06101b);
   globeScene.add(new THREE.AmbientLight(0xffffff,.6));
   const lamp=new THREE.DirectionalLight(0xffffff,2);lamp.position.set(8,5,7);globeScene.add(lamp);
@@ -428,7 +583,8 @@ try{
   $('enter').onclick=()=>{$('start').hidden=true};
   window.addEventListener('resize',()=>{
     camera.aspect=innerWidth/innerHeight;globeCamera.aspect=camera.aspect;
-    camera.updateProjectionMatrix();globeCamera.updateProjectionMatrix();
+    inspectionCamera.aspect=camera.aspect;
+    camera.updateProjectionMatrix();globeCamera.updateProjectionMatrix();inspectionCamera.updateProjectionMatrix();
     renderer.setSize(innerWidth,innerHeight);
   });
   window.AFTERFALL_EARTH_LAB=Object.freeze({
@@ -437,6 +593,7 @@ try{
     }:null,
     getRegionalHydrologySummary:()=>regionalHydro?summarizeRegionalHydrology(regionalHydro):null,
     getCoupledHydrologySummary:()=>coupled?summarizeCoupling(coupled):null,
+    getInspectionDiagnostics:inspectionStatus,
     getHydrologyBasins:()=>hydro?hydro.drainage.lakeBasins.map(b=>({
       id:b.id,classification:b.classification,areaKm2:b.areaKm2,
       waterLevelMeters:b.waterLevelMeters,maxDepthMeters:b.maxDepthMeters,
@@ -453,7 +610,7 @@ try{
       }));
       return {x,z,candidates,ground:findGround(x,z),analytic:analyticGround(x,z)};
     },
-    revision:COUPLING_REV,planetFoundationRevision:EARTH_LAB_REV,profile,survey,runAudit:()=>({profile:profile(),survey:survey(2048),activeTiles:active.size,collisionReady:!!findGround(player.x,player.z)}),
+    revision:INSPECTION_REV,hydrologyCouplingRevision:COUPLING_REV,planetFoundationRevision:EARTH_LAB_REV,profile,survey,runAudit:()=>({profile:profile(),survey:survey(2048),activeTiles:active.size,collisionReady:!!findGround(player.x,player.z)}),
     getPlayer:()=>({direction:directionFromTangent(frame,player.x,player.z),x:player.x,z:player.z}),getStreaming:()=>({active:active.size,pending:queue.length,built,disposed,maxBuildMs,fps})
   });
 }catch(e){boot.fail(e,'ENGINE_INITIALIZATION');console.error(e)}

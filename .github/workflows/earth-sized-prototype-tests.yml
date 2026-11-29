@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   pull_request:
     types: [ready_for_review]
-    branches: [feature/earth-sized-prototype-a391342, feature/continental-relief-hydro-foundation-a391343, feature/earth-lab-loading-screen-a391343l1, feature/hydrology-calibration-a3913432]
+    branches: [feature/earth-sized-prototype-a391342, feature/continental-relief-hydro-foundation-a391343, feature/earth-lab-loading-screen-a391343l1, feature/hydrology-calibration-a3913432, feature/hydrology-coupling-a3913433]
     paths:
       - 'cube-sphere/earth-lab/**'
       - 'cube-sphere/planet-scale.mjs'
@@ -34,6 +34,8 @@ jobs:
         run: node --test cube-sphere/earth-lab/hydrology-calibration.test.mjs
       - name: Multi-region hydrological coupling and seam conservation
         run: node --test cube-sphere/earth-lab/coupled-hydrology.test.mjs
+      - name: Hydrological aerial inspector geometry and camera navigation
+        run: node --test cube-sphere/earth-lab/hydrology-inspector.test.mjs
       - name: Windows-safe ES module HTTP server tests
         run: node --test scripts/earth-lab-server.test.cjs
 

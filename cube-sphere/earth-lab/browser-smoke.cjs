@@ -65,6 +65,49 @@ const assert=require('node:assert/strict');
   await page.screenshot({path:'diagnostic-output/earth-coupled-regions.png'});
   await page.locator('#coupled').click();
   assert.equal(await page.locator('#coupled').textContent(),'Koblede regioner');
+
+  // New overhead inspection must make stream centerlines and region seams
+  // unmissable while keeping player physics completely untouched.
+  const playerBeforeInspect=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getPlayer());
+  await page.locator('#inspect').click();
+  await page.waitForFunction(()=>window.AFTERFALL_EARTH_LAB
+    .getInspectionDiagnostics().renderedFrames>3,{timeout:10000});
+  const inspection=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getInspectionDiagnostics());
+  assert.equal(inspection.active,true);
+  assert.equal(inspection.physicalWaterMeshes,false);
+  assert.ok(inspection.guideGeometry.drapedSegments>100);
+  assert.ok(inspection.guideGeometry.arrows>0);
+  assert.ok(inspection.guideGeometry.boundaryTriangles>100);
+  assert.ok(Number.isFinite(inspection.guideBuildMs));
+  assert.equal(await page.locator('#inspect').getAttribute('aria-pressed'),'true');
+  assert.ok(await page.locator('#inspectionPanel').isVisible());
+  const preZoom=inspection.altitudeMeters;
+  await page.locator('#inspectPlus').click();
+  const higher=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getInspectionDiagnostics());
+  assert.ok(higher.altitudeMeters>preZoom);
+  await page.locator('#inspectMinus').click();
+  await page.keyboard.down('w');
+  await page.waitForTimeout(600);
+  await page.keyboard.up('w');
+  const moved=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getInspectionDiagnostics());
+  assert.ok(Math.hypot(moved.x-inspection.x,moved.z-inspection.z)>1,
+    'aerial WASD panning did not move the inspection center');
+  assert.ok(moved.x<=6900&&moved.x>=-6900&&moved.z<=6900&&moved.z>=-6900);
+  assert.deepEqual(await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getPlayer()),
+    playerBeforeInspect,'inspecting must never mutate actual player position');
+  await page.locator('#inspectReset').click();
+  const reset=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getInspectionDiagnostics());
+  assert.ok(Math.abs(reset.x-playerBeforeInspect.x)<1e-8);
+  assert.ok(Math.abs(reset.z-playerBeforeInspect.z)<1e-8);
+  await page.screenshot({path:'diagnostic-output/earth-hydrology-aerial-inspection.png'});
+  await page.locator('#inspectExit').click();
+  assert.equal((await page.evaluate(()=>window.AFTERFALL_EARTH_LAB
+    .getInspectionDiagnostics())).active,false);
+  assert.equal(await page.locator('#inspect').getAttribute('aria-pressed'),'false');
+  assert.ok(!(await page.locator('#inspectionPanel').isVisible()));
+  assert.deepEqual(await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getPlayer()),
+    playerBeforeInspect);
+  assert.equal(await page.locator('#coupled').textContent(),'Koblede regioner');
   await page.locator('#toggleGlobe').click();
   await page.waitForTimeout(1000);
   assert.equal(await page.locator('#toggleGlobe').textContent(),'Tilbake til spiller');
