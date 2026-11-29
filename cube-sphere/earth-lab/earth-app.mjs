@@ -2,7 +2,7 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.m
 import {
   EARTH_LAB_REV,EARTH_SEED,R,CHUNK_METERS,EDIT_TARGET_METERS,chooseSpawn,
   createTangentFrame,directionFromTangent,worldToTangent,terrainSample,terrainHeight,
-  selectTiles,tileMesh,meshGroundY,profile,survey,continentalReliefSurvey,faceDirection,directionAt,localMoveDelta
+  selectTiles,tileMesh,meshGroundY,tangentPosition,profile,survey,continentalReliefSurvey,faceDirection,directionAt,localMoveDelta
 } from './earth-model.mjs';
 import {drainageSummary} from './hydrology-model.mjs';
 import {buildCalibratedEarthHydrology,calibratedSummary} from './hydrology-calibration.mjs';
@@ -24,6 +24,7 @@ import {auditGenerationPipeline,pipelineContractCheck,WORLD_PIPELINE_REV} from '
 import {globeDisplayRadius,GLOBE_RELIEF_VISUAL_EXAGGERATION} from './globe-relief-preview.mjs';
 import {mountainStructureDiagnostics,MOUNTAIN_GENERATOR_REV} from './mountain-generator.mjs';
 import {inspectHighestSummit,selectHighestSummitView,selectRuggedMountainVista,MOUNTAIN_VISUAL_REV} from './mountain-visual-inspection.mjs';
+import {TERRAIN_LOD_SEAMS_REV,terrainLodSegments,buildTerrainSeamPlan,stitchTerrainTileBorders} from './terrain-lod-seams.mjs';
 
 const $=id=>document.getElementById(id);
 const boot=window.AFTERFALL_LOADING;
@@ -39,6 +40,7 @@ let travelState={state:'idle',message:'Velg et punkt på globusen',selected:null
 let climateDay=167,planetColorMode='biome',recolorQueue=[];
 let keys=new Set(),lookDrag=null,stickDrag=null,axes={x:0,z:0},runTouch=false,wire=false;
 const active=new Map();let queue=[],wanted=new Set(),fps=0,lastFrame=performance.now(),lastReplan=0,lastHUD=0;
+let terrainSeamPlans=new Map(),terrainSegmentMap=new Map(),lastTerrainTileSignature='';
 let built=0,disposed=0,maxBuildMs=0,pendingCollision=0,bootReady=false,diagnostic=null;
 const moveDebug={keydown:0,updates:0,blockedSlope:0,blockedUnloaded:0,lastIncline:null,lastInput:null};
 let hydro=null,hydroOverlay=null,hydroShown=false,regionalHydro=null;
@@ -196,19 +198,8 @@ function refreshTerrainPalettes(){
       buffer[3*i]=c.r;buffer[3*i+1]=c.g;buffer[3*i+2]=c.b;
     }
     tintMountainSurface(colors,coords,originalCount,item.mesh.geometry.getAttribute('normal'));
-    const s=item.data.segments,edge=[];
-    for(let i=0;i<s;i++)edge.push(i);
-    for(let j=0;j<s;j++)edge.push(j*(s+1)+s);
-    for(let i=s;i>0;i--)edge.push(s*(s+1)+i);
-    for(let j=s;j>0;j--)edge.push(j*(s+1));
-    for(let e=0;e<edge.length;e++){
-      const a=edge[e],b=edge[(e+1)%edge.length],start=originalCount+4*e;
-      for(const [k,src] of [[0,a],[1,a],[2,b],[3,b]]){
-        buffer[3*(start+k)]=buffer[3*src]*.67;
-        buffer[3*(start+k)+1]=buffer[3*src+1]*.67;
-        buffer[3*(start+k)+2]=buffer[3*src+2]*.67;
-      }
-    }
+    // No skirt vertices exist in P1.3.1; all tessellated edge vertices
+    // are ordinary terrain vertices and are recolored above.
     colors.needsUpdate=true;
   }
 }
@@ -235,27 +226,8 @@ function terrainGeometry(m){
     const d=directionFromTangent(frame,x,z);
     v.push(x,y,z);const c=paint(heightFromLocal(x,y,z),d);colors.push(c.r,c.g,c.b);
   }
-  // Crack suppression for different LODs (visual skirts, not collision).
-  const edge=[];
-  for(let i=0;i<segments;i++)edge.push(i);
-  for(let j=0;j<segments;j++)edge.push(j*(segments+1)+segments);
-  for(let i=segments;i>0;i--)edge.push(segments*(segments+1)+i);
-  for(let j=segments;j>0;j--)edge.push(j*(segments+1));
-  const depth=Math.min(360,Math.max(4,tile.size/13));
-  for(let i=0;i<edge.length;i++){
-    const a=edge[i],b=edge[(i+1)%edge.length],k=v.length/3;
-    // Dedicated skirt vertices avoid bending the normals of the walkable surface.
-    v.push(vertices[3*a],vertices[3*a+1],vertices[3*a+2]);
-    v.push(vertices[3*a],vertices[3*a+1]-depth,vertices[3*a+2]);
-    v.push(vertices[3*b],vertices[3*b+1],vertices[3*b+2]);
-    v.push(vertices[3*b],vertices[3*b+1]-depth,vertices[3*b+2]);
-    const ca=paint(heightFromLocal(vertices[3*a],vertices[3*a+1],vertices[3*a+2]),
-      directionFromTangent(frame,vertices[3*a],vertices[3*a+2])).multiplyScalar(.67);
-    const cb=paint(heightFromLocal(vertices[3*b],vertices[3*b+1],vertices[3*b+2]),
-      directionFromTangent(frame,vertices[3*b],vertices[3*b+2])).multiplyScalar(.67);
-    colors.push(ca.r,ca.g,ca.b,ca.r,ca.g,ca.b,cb.r,cb.g,cb.b,cb.r,cb.g,cb.b);
-    idx.push(k,k+2,k+1,k+1,k+2,k+3); // two side triangles
-  }
+  // All boundaries use real sampled stitching to their neighboring tile
+  // edges, so no artificial dark/vertical skirt geometry is rendered.
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));
   g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
@@ -279,32 +251,54 @@ function analyticGround(x,z){
   return worldToTangent(frame,dir,terrainHeight(dir))[1];
 }
 function makeMesh(tile){
-  // Preserve 8-segment fine collision chunks; spend additional vertices
-  // on steep distant relief so valleys and narrow crests survive LOD.
-  const center=directionFromTangent(frame,tile.x+tile.size/2,tile.z+tile.size/2);
-  const altitude=terrainHeight(center),rugged=altitude>800;
-  const segments=tile.size>=4096?(rugged?24:12):
-    tile.size>=2048?(rugged?16:12):tile.size>=512?12:8;
-  const started=performance.now(),data=tileMesh(frame,tile,segments),geom=terrainGeometry(data);
-  const mesh=new THREE.Mesh(geom,terrainMat);
+  // The original regular grid remains at the start of the stitched vertices,
+  // retaining exact collision and local player physics on the same heightfield.
+  const start=performance.now();
+  const segments=terrainSegmentMap.get(tile.id)??terrainLodSegments(tile,
+    terrainHeight(directionFromTangent(frame,tile.x+tile.size/2,tile.z+tile.size/2)));
+  const seam=terrainSeamPlans.get(tile.id)??buildTerrainSeamPlan(tile,segments,[tile],()=>segments);
+  const regular=tileMesh(frame,tile,segments);
+  const data=stitchTerrainTileBorders(regular,seam,
+    (x,z)=>tangentPosition(frame,x,z));
+  const geom=terrainGeometry(data),mesh=new THREE.Mesh(geom,terrainMat);
   mesh.frustumCulled=true;mesh.material.wireframe=wire;
-  scene.add(mesh);active.set(tile.id,{data,mesh});built++;
-  maxBuildMs=Math.max(maxBuildMs,performance.now()-started);
+  scene.add(mesh);active.set(tile.id,{data,mesh,seamSignature:seam.signature});built++;
+  maxBuildMs=Math.max(maxBuildMs,performance.now()-start);
 }
 function clearTiles(){
   for(const {mesh} of active.values()){scene.remove(mesh);mesh.geometry.dispose();disposed++}
   active.clear();queue=[];wanted.clear();
+  terrainSeamPlans.clear();terrainSegmentMap.clear();lastTerrainTileSignature='';
 }
 function planTiles(){
   const x=inspector.active?inspector.x:player.x,z=inspector.active?inspector.z:player.z;
   const height=terrainHeight(directionFromTangent(frame,x,z));
   const viewRadius=22000+16000*THREE.MathUtils.smoothstep(height,350,1850);
   const list=selectTiles(x,z,viewRadius);
+  // An unchanged quadtree must not rebuild its stitching every 220ms.
+  const signature=list.map(t=>t.id).sort().join('|');
+  if(signature===lastTerrainTileSignature)return;
+  lastTerrainTileSignature=signature;
+  const nextSegments=new Map();
+  for(const tile of list){
+    const direction=directionFromTangent(frame,tile.x+tile.size/2,tile.z+tile.size/2);
+    nextSegments.set(tile.id,terrainLodSegments(tile,terrainHeight(direction)));
+  }
+  const segmentsForTile=tile=>nextSegments.get(tile.id);
+  const nextSeams=new Map(list.map(tile=>[tile.id,
+    buildTerrainSeamPlan(tile,segmentsForTile(tile),list,segmentsForTile)]));
   const ids=new Set(list.map(t=>t.id));wanted=ids;
-  for(const [id,r] of active)if(!ids.has(id)){scene.remove(r.mesh);r.mesh.geometry.dispose();active.delete(id);disposed++}
-  queue=list.filter(t=>!active.has(t.id)); // nearest + fine before distant
-  // Remove coarse overlap before refinement builds: matching leaves never overlap,
-  // but missing tiles temporarily show sky until their mesh is generated.
+  terrainSegmentMap=nextSegments;terrainSeamPlans=nextSeams;
+  for(const [id,r] of active){
+    // When another level of detail crosses an edge, rebuild this tile's
+    // border only. Stale seam plans would reopen the black T-junctions.
+    if(!ids.has(id)||r.seamSignature!==nextSeams.get(id)?.signature){
+      scene.remove(r.mesh);r.mesh.geometry.dispose();active.delete(id);disposed++;
+    }
+  }
+  queue=list.filter(t=>!active.has(t.id));
+  // Missing tiles can briefly expose sky while streaming. Loaded adjacent
+  // surfaces are watertight without skirts or fake collision triangles.
 }
 function processQueue(){
   const started=performance.now();let done=0;
@@ -1938,6 +1932,18 @@ try{
       return {x,z,candidates,ground:findGround(x,z),analytic:analyticGround(x,z)};
     },
     revision:INSPECTION_REV,hydrologyCouplingRevision:COUPLING_REV,planetFoundationRevision:EARTH_LAB_REV,profile,survey,runAudit:()=>({profile:profile(),survey:survey(2048),activeTiles:active.size,collisionReady:!!findGround(player.x,player.z)}),
+    getTerrainSeamStatus:()=>{
+      let stitchedCells=0,addedEdgeVertices=0,stitchedTiles=0;
+      for(const {data} of active.values()){
+        stitchedCells+=data.seamStatistics?.stitchedCells??0;
+        addedEdgeVertices+=data.seamStatistics?.addedEdgeVertices??0;
+        if(data.seamStatistics?.stitchedCells)stitchedTiles++;
+      }
+      return {revision:TERRAIN_LOD_SEAMS_REV,skirtTriangles:0,
+        stitchedTiles,stitchedCells,addedEdgeVertices,
+        activeTiles:active.size,seamPlans:terrainSeamPlans.size,
+        pending:queue.length};
+    },
     getGlobeTravelState:()=>({...travelState,globe,travelLoading}),
     chooseGlobeTravelPoint:selectGlobePointByDirection,
     travelToSelectedGlobePoint,
