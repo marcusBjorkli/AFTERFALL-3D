@@ -971,13 +971,19 @@ function updateErosionPilotDisplay(){
   if(!el)return;
   el.hidden=erosionPilotStatus.state==='idle';
   if(erosionPilotStatus.state==='running')
-    el.textContent='P1.5 · '+erosionPilotStatus.stage+
+    el.textContent='P1.5.1 · '+erosionPilotStatus.stage+
       '\nHydrologisk analyse kjører utenfor WebGL-tråden. Terrenget endres ikke.';
   else if(erosionPilotStatus.state==='error')
-    el.textContent='P1.5 · Beregningsfeil: '+erosionPilotStatus.error;
+    el.textContent='P1.5.1 · Beregningsfeil: '+erosionPilotStatus.error;
   else if(erosionPilotResult){
     const s=erosionPilotResult.summary,h=erosionPilotResult.coupledHydrology;
-    el.textContent='P1.5 · ErosionGenerator – hydrologisk testfelt'+
+    const g=erosionPilotResult.globalCoupling;
+    el.textContent='P1.5.1 · ErosionGenerator – global hydrologisk kobling'+
+      '\nGlobal Cube-Sphere: '+g.regionCount+' regioner / '+g.crossCubeFaceEdges+
+      ' koblinger over kubegrenser, '+g.crossRegionEdges+' regionlenker'+
+      '\nHavnivå-utløp: '+g.oceanTerminalNodes+
+      ' · falske interne endepunkt: '+g.interiorBoundaryTerminals+
+      ' · maks regional vannbalansefeil: '+g.month.maxRegionalRelativeError.toExponential(2)+
       '\nH.5.2.1 · '+s.spanMeters/1000+' km / '+s.cellMeters+' m, måned '+s.month+
       ' · '+s.channelReaches+' receiverstyrte kanalstrekninger'+
       '\nStørste foreslåtte nedskjæring: '+s.maxIncisionMeters.toFixed(1)+' m'+
@@ -1005,10 +1011,11 @@ function requestErosionPilot(){
       }else if(data?.type==='erosionResult'){
         erosionPilotResult={
           summary:data.summary,coupledHydrology:data.coupledHydrology,
+          globalCoupling:data.globalCoupling,
           crossSection:data.crossSection,
           anchorDirection:data.anchorDirection,durationMs:data.durationMs
         };
-        erosionPilotStatus={state:'ready',stage:'Regional pilot validert',error:null};
+        erosionPilotStatus={state:'ready',stage:'Planetær routing kontrollert · lokal erosjonstest validert',error:null};
       }else if(data?.type==='erosionError'){
         erosionPilotStatus={state:'error',stage:'Modellen feilet',error:data.message};
       }
@@ -1996,6 +2003,7 @@ try{
     setFirstPersonFieldOfView:setFirstPersonFovDegrees,
     getErosionPilotStatus:()=>({...erosionPilotStatus}),
     getErosionPilotSummary:()=>erosionPilotResult?.summary??null,
+    getGlobalHydrologyCoupling:()=>erosionPilotResult?.globalCoupling??null,
     getErosionPilotCrossSection:()=>erosionPilotResult?.crossSection??[],
     requestErosionPilot,
     getPipelineAudit:()=>pipelineAuditResult,

@@ -40,14 +40,25 @@ const port=Number(process.env.EARTHLAB_TEST_PORT||38748);
    const out=await page.evaluate(()=>{
      const a=window.AFTERFALL_EARTH_LAB;
      return {status:a.getErosionPilotStatus(),
+       global:a.getGlobalHydrologyCoupling(),
        summary:a.getErosionPilotSummary(),
        cross:a.getErosionPilotCrossSection(),
        profile:a.profile(),
        fov:a.getFirstPersonCamera().verticalDegrees};
    });
    assert.equal(out.status.state,'ready',JSON.stringify(out.status));
-   assert.equal(out.summary.revision,'AF.EG.P1.5.0');
+   assert.equal(out.summary.revision,'AF.EG.P1.5.1');
    assert.equal(out.summary.integration,'H.5.2.1 nested monthly modeled discharge');
+   assert.equal(out.summary.planetaryGlobalFluxAuditVerified,true);
+   assert.equal(out.summary.planetaryAuditRegions,96);
+   assert.ok(out.global.globalWaterBudgetClosed);
+   assert.equal(out.global.regionCount,96);
+   assert.equal(out.global.interiorBoundaryTerminals,0);
+   assert.ok(out.global.crossRegionEdges>0&&out.global.crossCubeFaceEdges>0);
+   assert.ok(out.global.month.maxRegionalRelativeError<1e-9);
+   assert.ok(out.global.month.globalRelativeError<1e-9);
+   assert.equal(out.global.external128KmInflowRemappedTo250m,false);
+   assert.equal(out.global.globalErosionApplied,false);
    assert.equal(out.summary.preErosionReceiverGraph,true);
    assert.equal(out.summary.calibratedDischargeApplied,true);
    assert.equal(out.summary.globallyApplied,false);
@@ -61,11 +72,14 @@ const port=Number(process.env.EARTHLAB_TEST_PORT||38748);
    assert.equal(out.fov,55);
    assert.equal(out.profile.planet.radiusMeters,6371000);
    assert.deepEqual(errors,[]);
-   console.log('P1.5 HYDRO-EROSION WORKER PASS',JSON.stringify({
+   console.log('P1.5.1 GLOBAL HYDRO-EROSION WORKER PASS',JSON.stringify({
      channelReaches:out.summary.channelReaches,incisedNodes:out.summary.incisedNodes,
      maxIncisionMeters:out.summary.maxIncisionMeters,
      sedimentBudgetRelativeError:out.summary.sedimentBudgetRelativeError,
-     H521:out.summary.integration,globalWorldUnaffected:true,
+     H521:out.summary.integration,globalRegions:out.global.regionCount,
+     globalCrossEdges:out.global.crossRegionEdges,
+     maxRegionalError:out.global.month.maxRegionalRelativeError,
+     globalWorldUnaffected:true,
      duration:out.status.stage
    }));
  }finally{await browser.close()}

@@ -12,14 +12,14 @@ import {BIOME_GENERATOR_PROFILE,biomeForClimate} from './biome-generator.mjs';
 import {RIVER_GENERATOR_PROFILE,riverGeneratorState} from './river-generator.mjs';
 import {VEGETATION_GENERATOR_PROFILE,vegetationForBiome} from './vegetation-generator.mjs';
 
-export const WORLD_PIPELINE_REV='AF.WORLD.PIPELINE.P1.5';
+export const WORLD_PIPELINE_REV='AF.WORLD.PIPELINE.P1.5.1';
 export const GENERATOR_ORDER=Object.freeze([
   'TerrainGenerator','ErosionGenerator','RiverGenerator','ClimateGenerator',
   'BiomeGenerator','VegetationGenerator'
 ]);
 export const GENERATOR_STAGES=Object.freeze([
   {id:'TerrainGenerator',status:'active',output:'Global relief: 3 continental regions, 18 geological provinces, local tectonic scarps and Everest-class massif (no river incision)'},
-  {id:'ErosionGenerator',status:'regional-pilot',output:'Flow-guided 250m D8 incision and routed sediment ledger in H.5.2.1 preview, NOT applied to global land'},
+  {id:'ErosionGenerator',status:'planetary-routing-regional-pilot',output:'H.5.1 global cross-region water ledger (96 audit regions); H.5.2.1 250m erosion remains a regional numerical pilot, NOT global land incision'},
   {id:'RiverGenerator',status:'diagnostic',output:'250 m receiver and rainfall-fed H.5.2.2 diagnostic corridors'},
   {id:'ClimateGenerator',status:'active-provisional',output:'H.5 precipitation, temperature and hydrology forcing'},
   {id:'BiomeGenerator',status:'active-provisional',output:'B.2 climate categories and render palette'},
@@ -96,7 +96,7 @@ export function auditGenerationPipeline({
   vegetation:{...vegetation,implemented:false,placeholder:true,treesSpawned:0,
     revision:VEGETATION_GENERATOR_PROFILE.revision},
   physicallyConsistentTopography:true,
-  caveat:'Terrain is authoritative; only a bounded 32km H.5.2.1 receiver-constrained erosion pilot runs. No global excavation yet, external 128km inflow is unknown, river geometry remains diagnostic.'
+  caveat:'Planetary H.5.1 modeled Q is conserved across all Cube-Sphere face/regional boundaries. It has NOT been spatially remapped to 128km outer boundaries or 250m rivers; no globally excavated terrain.'
  };
 }
 export function pipelineContractCheck(report){

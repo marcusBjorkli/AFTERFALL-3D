@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildRegionalHydrology} from './regional-hydrology.mjs';
 import {buildFlowGuidedErosionField,erosionPilotSample,
- applyErosionHeight,EROSION_GENERATOR_REV,EROSION_GENERATOR_PROFILE}
+ applyErosionHeight,buildH521ErosionPilot,
+ EROSION_GENERATOR_REV,EROSION_GENERATOR_PROFILE}
  from './erosion-generator.mjs';
 import {directionAt,createTangentFrame,directionFromTangent,
  terrainHeight,preErosionTerrainHeight,terrainSample,R,EARTH_SEED} from './earth-model.mjs';
@@ -16,7 +17,7 @@ const make=(sizeMeters=8000)=>buildRegionalHydrology(anchor,{
 const near=(a,b,tol=1e-8)=>assert.ok(Math.abs(a-b)<=tol,a+' != '+b);
 
 test('ER01: P1.5 receives immutable upstream drainage graph and no false global world changes',()=>{
- assert.equal(EROSION_GENERATOR_REV,'AF.EG.P1.5.0');
+ assert.equal(EROSION_GENERATOR_REV,'AF.EG.P1.5.1');
  assert.equal(EROSION_GENERATOR_PROFILE.regionalIncisionPilotImplemented,true);
  assert.equal(EROSION_GENERATOR_PROFILE.incisionImplemented,false);
  assert.equal(EROSION_GENERATOR_PROFILE.globallyApplied,false);
@@ -123,4 +124,26 @@ test('ER09: pre-erosion substrate is explicit and independent of post-erosion pi
    assert.ok(Number.isFinite(preErosionTerrainHeight(d)));
    near(preErosionTerrainHeight(d),terrainSample(d).heightMeters,1e-7);
  }
+});
+
+test('ER10: cannot enable planetary erosion with unverified global hydrology',()=>{
+ const base={
+   fullPlanetCatchmentRouting:true,globalWaterBudgetClosed:true,
+   seed:EARTH_SEED,cubeFaces:6,regionCount:96,
+   crossCubeFaceEdges:100,oceanTerminalNodes:10,
+   interiorBoundaryTerminals:0,globalErosionApplied:false,
+   monthly:Array.from({length:12},()=>({
+     globalRelativeError:0,maxRegionalRelativeError:0
+   }))
+ };
+ assert.throws(()=>buildH521ErosionPilot(null,{
+   globalCoupling:{summary:{...base,monthly:[base.monthly[0]]}}
+ }),/Invalid planetary conservative/);
+ assert.throws(()=>buildH521ErosionPilot(null,{
+   globalCoupling:{summary:{...base,globalErosionApplied:true}}
+ }),/Invalid planetary conservative/);
+ assert.throws(()=>buildH521ErosionPilot(null,{
+   globalCoupling:{summary:{...base,monthly:base.monthly.map((m,i)=>
+     i===2?{...m,maxRegionalRelativeError:.1}:m)}}
+ }),/Invalid planetary conservative/);
 });

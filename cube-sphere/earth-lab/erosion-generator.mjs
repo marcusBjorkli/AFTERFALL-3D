@@ -1,4 +1,4 @@
-/* AFTERFALL P1.5.0 – flow-guided regional erosion foundation.
+/* AFTERFALL P1.5.1 – globally audited flow-guided erosion foundation.
  *
  * Hydrology FIRST: consume a pre-erosion, acyclic D8 priority-flood receiver
  * graph. Source incision is constrained by upstream catchment and hydraulic
@@ -9,8 +9,8 @@
  * It cannot silently change the globe, coastline, player collision or the
  * existing H.5.2.1 river network. No fake noise-only river channels.
  */
-export const EROSION_GENERATOR_REV='AF.EG.P1.5.0';
-export const EROSION_STATUS='regional-flow-guided-pilot-not-global';
+export const EROSION_GENERATOR_REV='AF.EG.P1.5.1';
+export const EROSION_STATUS='planetary-routing-audited-regional-incision-pilot';
 const finite=Number.isFinite;
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 const smooth=x=>{const u=clamp(x);return u*u*(3-2*u)};
@@ -235,6 +235,8 @@ export const EROSION_GENERATOR_PROFILE=Object.freeze({
  usesClimateDrivenRunoff:false, // optional adapter exists, not wired by default
  acceptsExternalDischargeM3s:true,
  upstreamAreaFromHydrology:true,
+ planetaryGlobalBudgetIntegration:true,
+ local128KmBoundaryDischargeStillUnknown:true,
  incisionImplemented:false, // globally: intentionally false
  regionalIncisionPilotImplemented:true,
  globallyApplied:false,
@@ -242,7 +244,7 @@ export const EROSION_GENERATOR_PROFILE=Object.freeze({
  sedimentTransportLedgerImplemented:true,
  sedimentDepositionImplemented:false,
  outputMatchesTerrainGenerator:true,
- pending:'H.5.2.1 128km cross-region inflow + climate-based runoff and safe global seam-coupled incision must be reconciled before applying erosion to the live terrain height.'
+ pending:'P1.5.1 closes planetary 6-face / 96-region coarse Q budgets. Hydrologically correct transfer from global coarse basin to local 128km boundary gates and 250m channels still requires explicit downscaling; do not carve global terrain.'
 });
 
 /** Adapter to ACTUAL H.5.2.1 nested 128 km → 32 km / 250 m receiver graph.
@@ -251,7 +253,20 @@ export const EROSION_GENERATOR_PROFILE=Object.freeze({
  * Unknown inflow beyond the outermost 128 km perimeter is NOT invented.
  */
 export function buildH521ErosionPilot(interregional,{month=6,
- minCatchmentKm2=.6,maxIncisionMeters=36}={}){
+ minCatchmentKm2=.6,maxIncisionMeters=36,globalCoupling=null}={}){
+ if(globalCoupling!==null){
+   const s=globalCoupling.summary;
+   if(!s?.fullPlanetCatchmentRouting||!s.globalWaterBudgetClosed||
+      s.seed!==206414||s.cubeFaces!==6||
+      !Number.isInteger(s.regionCount)||s.regionCount<24||
+      !(s.crossCubeFaceEdges>0)||!(s.oceanTerminalNodes>0)||
+      s.interiorBoundaryTerminals!==0||s.globalErosionApplied!==false||
+      !Array.isArray(s.monthly)||s.monthly.length!==12||
+      s.monthly.some(m=>!Number.isFinite(m.globalRelativeError)||
+        !Number.isFinite(m.maxRegionalRelativeError)||
+        m.globalRelativeError>1e-9||m.maxRegionalRelativeError>1e-9))
+     throw Error('Invalid planetary conservative hydrologic coupling');
+ }
  if(!Number.isInteger(month)||month<1||month>12)
    throw RangeError('Month must be in 1..12');
  if(!interregional?.nested?.child?.nodes||
@@ -281,6 +296,10 @@ export function buildH521ErosionPilot(interregional,{month=6,
  field.summary.integration='H.5.2.1 nested monthly modeled discharge';
  field.summary.month=month;
  field.summary.internalClusterSeams=16;
+ field.summary.planetaryGlobalFluxAuditVerified=globalCoupling!==null;
+ field.summary.planetaryAuditRegions=globalCoupling?.summary?.regionCount??0;
+ field.summary.planetaryAcrossFaceEdges=globalCoupling?.summary?.crossCubeFaceEdges??0;
+ field.summary.globalHydrologyCoarseOnly=true;
  field.summary.exteriorParentInflowStillUnknown=true;
  return field;
 }
