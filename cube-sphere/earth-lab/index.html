@@ -55,6 +55,7 @@ border:1px solid #8bc1ae;border-radius:12px;line-height:1.5;box-shadow:0 8px 30p
 #lookZone{position:fixed;inset:26% 0 0 43%;z-index:5;display:none;touch-action:none}
 #jump,#run{position:fixed;z-index:12;bottom:max(34px,env(safe-area-inset-bottom));right:20px;display:none;width:77px;height:54px}#run{right:110px}
 @media (pointer:coarse){#pad,#lookZone,#jump,#run{display:block}#hud{max-width:min(340px,calc(100vw - 20px));font-size:12px}#metrics{max-height:120px;overflow:auto}}
+body.is-inspecting #pad,body.is-inspecting #lookZone,body.is-inspecting #jump,body.is-inspecting #run{display:none!important}
 </style></head><body>
 <div id="start" role="region" aria-label="Oppstart av AFTERFALL"><div id="startCard">
 <div id="bootMark" aria-hidden="true"><span id="bootSpinner"></span><span id="bootSymbol"></span></div>
