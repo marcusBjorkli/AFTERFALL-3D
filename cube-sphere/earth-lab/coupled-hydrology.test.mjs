@@ -17,6 +17,8 @@ test('HG01: 4 adjacent regions share exactly the same seam node IDs and heights'
   assert.equal(s.revision,'A.3.9.1.3.4.3.3');
   assert.equal(s.seed,EARTH_SEED);
   assert.equal(s.regions,4);
+  assert.ok(s.clusterId.startsWith('RCG:206414:'));
+  assert.equal(new Set(model.patches.map(p=>p.id)).size,4);
   assert.equal(s.sharedGridNodes,33*33);
   assert.equal(s.boundariesMatchedWithinCluster,true);
   assert.equal(s.adjacentClustersMatched,false);
@@ -169,4 +171,20 @@ test('HG07: pilot regional cluster retains auditable parent catchment and actual
   }
   assert.throws(()=>traceGlobalCatchment(global.graph,global.drainage,-1));
   assert.throws(()=>traceGlobalCatchment(global.graph,global.drainage,999999));
+});
+
+test('HG08: independent geographic anchors cannot accidentally reuse regional IDs',()=>{
+  const options={regionSizeMeters:8000,cellMeters:500,
+    heightAt:synthetic};
+  const a=buildCoupledRegionalHydrology(global,{
+    ...options,anchorDirection:directionAt(11,12)
+  });
+  const b=buildCoupledRegionalHydrology(global,{
+    ...options,anchorDirection:directionAt(12,12)
+  });
+  assert.notEqual(a.summary.clusterId,b.summary.clusterId);
+  const idsA=new Set(a.patches.map(x=>x.id));
+  assert.ok(b.patches.every(p=>!idsA.has(p.id)));
+  assert.equal(a.summary.adjacentClustersMatched,false);
+  assert.equal(b.summary.adjacentClustersMatched,false);
 });
