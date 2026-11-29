@@ -6,6 +6,7 @@ const {chromium}=require('playwright');
 const fs=require('node:fs');
 const path=require('node:path');
 const assert=require('node:assert/strict');
+const TEST_PORT=Number(process.env.EARTHLAB_TEST_PORT||8765);
 
 (async()=>{
  const browser=await chromium.launch({headless:true,args:['--use-gl=angle','--use-angle=swiftshader','--enable-webgl','--disable-gpu-sandbox']});
@@ -19,7 +20,7 @@ const assert=require('node:assert/strict');
   await page.route('https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js',async route=>{
     await route.fulfill({status:200,contentType:'application/javascript',body:fs.readFileSync(moduleFile)});
   });
-  await page.goto('http://127.0.0.1:8765/cube-sphere/earth-lab/index.html',{waitUntil:'domcontentloaded',timeout:30000});
+  await page.goto(`http://127.0.0.1:${TEST_PORT}/cube-sphere/earth-lab/index.html`,{waitUntil:'domcontentloaded',timeout:30000});
   await page.waitForFunction(()=>typeof window.AFTERFALL_LOADING==='object',{timeout:10000});
   await page.waitForFunction(()=>typeof window.AFTERFALL_EARTH_LAB==='object',{timeout:90000});
   await page.waitForFunction(()=>document.querySelector('#enter').disabled===false,{timeout:90000});
@@ -70,6 +71,7 @@ const assert=require('node:assert/strict');
   await page.screenshot({path:'diagnostic-output/earth-surface.png'});
   await page.locator('#audit').click();
   const report=await page.locator('#report').textContent();
+  if(!report?.includes('collisionFromMesh'))console.log('AUDIT EVENT DIAG:',JSON.stringify({report:report?.slice(0,300),errors,visibleError:await page.locator('#error').textContent()}));
   assert.match(report,/collisionFromMesh/);
   const regional=await page.evaluate(()=>window.AFTERFALL_EARTH_LAB.getRegionalHydrologySummary());
   assert.equal(regional.gridPoints,33*33);
@@ -335,6 +337,47 @@ const assert=require('node:assert/strict');
     assert.ok(direction.meters>.15,'WASD '+direction.key+' blocked on a loaded chunk: '+JSON.stringify(direction.stats.move));
     assert.ok(Number.isFinite(direction.after.x)&&Number.isFinite(direction.after.z),'Player position non-finite after '+direction.key);
   }
+  // H.5.1: full 6-face climate runoff (diagnostic global guide only).
+  await page.locator('#planetFlow').click();
+  await page.waitForFunction(()=>
+    window.AFTERFALL_EARTH_LAB.getPlanetaryFlowState().stats?.activeGuideSegments>0,
+    {timeout:15000});
+  const globalFlow=await page.evaluate(()=>({
+    model:window.AFTERFALL_EARTH_LAB.getPlanetaryHydrologySummary(),
+    state:window.AFTERFALL_EARTH_LAB.getPlanetaryFlowState(),
+    ocean:window.AFTERFALL_EARTH_LAB.getPlanetaryOceanFlux(6)
+  }));
+  assert.equal(globalFlow.model.revision,'A.3.9.1.3.4.3.H.5.1');
+  assert.equal(globalFlow.model.cubeFaces,6);
+  assert.equal(globalFlow.model.sharedFaceCorners,8);
+  assert.equal(globalFlow.model.closedGlobalWaterAccounting,true);
+  assert.equal(globalFlow.model.externalBoundaryFluxUnknown,false);
+  assert.equal(globalFlow.model.physicalWaterMeshes,false);
+  assert.ok(globalFlow.model.annualOceanFreshwaterM3>0);
+  assert.ok(globalFlow.model.waterBudgetRelativeError<1e-10);
+  assert.ok(globalFlow.ocean.relativeError<1e-10);
+  assert.ok(globalFlow.state.active);
+  assert.ok(globalFlow.state.stats.activeGuideSegments>0);
+  assert.match(await page.locator('#planetFlowInfo').textContent(),/MODELLERTE/);
+  await page.screenshot({path:'diagnostic-output/earth-planetary-h51.png'});
+  await page.locator('#climateMonth').evaluate(input=>{
+    input.value='12';input.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  assert.equal((await page.evaluate(()=>
+    window.AFTERFALL_EARTH_LAB.getPlanetaryFlowState())).selectedMonth,12);
+  assert.equal((await page.evaluate(()=>
+    window.AFTERFALL_EARTH_LAB.getPlanetaryFlowState())).stats.month,12);
+  await page.locator('#polarNorth').click();
+  await page.locator('#polarSouth').click();
+  assert.ok((await page.evaluate(()=>window.AFTERFALL_EARTH_LAB
+    .getPlanetaryHydrologyNode(window.AFTERFALL_EARTH_LAB
+      .getPlanetaryHydrologySummary().southPoleNode,12))).temperatureC<40);
+  await page.locator('#planetFlow').click();
+  assert.equal((await page.evaluate(()=>
+    window.AFTERFALL_EARTH_LAB.getPlanetaryFlowState())).active,false);
+  await page.locator('#toggleGlobe').click();
+  assert.deepEqual(await page.evaluate(()=>
+    window.AFTERFALL_EARTH_LAB.getPlayer()),movement.at(-1).after);
   await page.locator('#hydro').click();
   await page.waitForFunction(()=>window.AFTERFALL_EARTH_LAB.getHydrologySummary()?.reaches>0,{timeout:15000});
   const hydrology=await page.evaluate(()=>({
@@ -368,7 +411,7 @@ const assert=require('node:assert/strict');
   if(process.platform!=='win32'){
   const broken=await browser.newPage({viewport:{width:900,height:680}});
   await broken.route('**/earth-app.mjs',route=>route.abort('failed'));
-  await broken.goto('http://127.0.0.1:8765/cube-sphere/earth-lab/index.html',{waitUntil:'domcontentloaded',timeout:30000});
+  await broken.goto(`http://127.0.0.1:${TEST_PORT}/cube-sphere/earth-lab/index.html`,{waitUntil:'domcontentloaded',timeout:30000});
   await broken.waitForFunction(()=>window.AFTERFALL_LOADING?.state().status==='failed',{timeout:20000});
   failure=await broken.evaluate(()=>({
     state:window.AFTERFALL_LOADING.state(),

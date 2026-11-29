@@ -14,6 +14,8 @@ import {WATERSHED_SUPERCLUSTER_REV,buildWatershedSupercluster} from './watershed
 import {CLIMATE_REVISION,BIOME_REVISION,AXIAL_TILT_DEGREES,climateSample,biomeRGB,BIOME_NAMES_NO} from './planet-climate-biomes.mjs';
 import {POLAR_LIGHT_REVISION,solarDirection,localLightEnvelope} from './polar-seasonal-lighting.mjs';
 import {CLIMATE_HYDROLOGY_REV,buildClimateHydrology} from './climate-hydrology-h5.mjs';
+import {PLANETARY_HYDROLOGY_REV,buildPlanetaryClimateHydrology} from './planetary-hydrology-h51.mjs';
+import {planetaryFlowLineData} from './planetary-hydro-visual-h51.mjs';
 
 const $=id=>document.getElementById(id);
 const boot=window.AFTERFALL_LOADING;
@@ -30,6 +32,8 @@ const active=new Map();let queue=[],wanted=new Set(),fps=0,lastFrame=performance
 let built=0,disposed=0,maxBuildMs=0,pendingCollision=0,bootReady=false,diagnostic=null;
 const moveDebug={keydown:0,updates:0,blockedSlope:0,blockedUnloaded:0,lastIncline:null,lastInput:null};
 let hydro=null,hydroOverlay=null,hydroShown=false,regionalHydro=null;
+let planetHydrology=null,planetFlowOverlay=null,planetFlowShown=false;
+let planetFlowStats=null;
 let coupled=null,coupledOverlay=null,coupledShown=false,guideStats=null,guideBuildMs=0;
 let watershedConnectivity=null,climateHydrology=null,fluxMapMode='runoff';
 let hydroMapData=null,hydroMapSelected=null,lastMapRender=0,hydroMapLayout=null;
@@ -122,6 +126,7 @@ function setClimateMonth(month){
   refreshGlobePalette();
   updateSeasonalLighting();
   updateClimateReadout();
+  if(planetFlowShown)refreshPlanetFlowOverlay();
   if(inspector.active&&inspector.mapView&&
     ['biome','flux'].includes(inspector.mapTheme))renderInspectionMap();
 }
@@ -422,6 +427,74 @@ function ensureHydrologyOverlay(){
     buildMs:Math.round(performance.now()-started)
   },null,2);
 }
+function ensurePlanetHydrology(){
+  if(!hydro)hydro=buildCalibratedEarthHydrology(32,{
+    minUpstreamLandCells:8,minCatchmentKm2:28000,
+    tributaryCells:20,mainstemCells:60
+  });
+  if(!planetHydrology)
+    planetHydrology=buildPlanetaryClimateHydrology(hydro);
+  return planetHydrology;
+}
+function refreshPlanetFlowOverlay(){
+  if(!planetFlowShown||!globeMesh)return;
+  const model=ensurePlanetHydrology();
+  const month=Number($('climateMonth').value);
+  if(planetFlowOverlay){
+    globeMesh.remove(planetFlowOverlay);
+    planetFlowOverlay.geometry.dispose();
+    planetFlowOverlay.material.dispose();
+    planetFlowOverlay=null;
+  }
+  const result=planetaryFlowLineData(model,month);
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.BufferAttribute(result.positions,3));
+  geometry.setAttribute('color',new THREE.BufferAttribute(result.colors,3));
+  planetFlowOverlay=new THREE.LineSegments(geometry,new THREE.LineBasicMaterial({
+    vertexColors:true,depthTest:false,transparent:true,opacity:.96
+  }));
+  planetFlowOverlay.name='H5.1-modelled-monthly-flow-on-continental-guide-not-real-water';
+  globeMesh.add(planetFlowOverlay);
+  planetFlowStats={month,activeGuideSegments:result.guideCount,
+    renderedLandSegments:result.visibleSegments,maskedOutsideLand:true,
+    minModeledM3s:result.minModeledM3s,maxModeledM3s:result.maxModeledM3s,
+    oceanFlux:model.oceanFluxAudit(month)};
+  const s=model.summary;
+  const q=model.monthSummaries[month-1];
+  $('planetFlowInfo').hidden=false;
+  $('planetFlowInfo').textContent=
+    'H.5.1 · Planetarisk klimatisk vannføring · '+month+'/12'+
+    '\nBeregnet ferskvann til hav: '+q.meanFreshwaterToOceanM3s.toFixed(0)+' m³/s'+
+    ' · aktive grove løp: '+result.guideCount+'/'+q.selectedGuides+
+    '\nVannbalansefeil: '+s.waterBudgetRelativeError.toExponential(2)+
+    ' · 6 Cube-Sphere-flater, begge poler og delte kantnoder.'+
+    '\nKun MODELLERTE kontinentale strømningsguider (~'+s.nominalCellKm.toFixed(0)+
+    ' km). Ingen fysisk vannflate, 32 km randtilsig eller elveerosjon.';
+}
+function togglePlanetFlow(){
+  try{
+    planetFlowShown=!planetFlowShown;
+    if(planetFlowShown){
+      if(!globe)setGlobe(true);
+      hydroShown=false;
+      if(hydroOverlay)hydroOverlay.visible=false;
+      $('hydro').textContent='Hydrologi (globus)';
+      refreshPlanetFlowOverlay();
+    }else{
+      if(planetFlowOverlay)planetFlowOverlay.visible=false;
+      $('planetFlowInfo').hidden=true;
+    }
+    $('planetFlow').textContent=planetFlowShown?
+      'Skjul modellert vannføring':'Vannføring (planet H.5.1)';
+    $('planetFlow').setAttribute('aria-pressed',String(planetFlowShown));
+  }catch(error){
+    planetFlowShown=false;
+    $('planetFlowInfo').hidden=true;
+    $('error').textContent='Kunne ikke beregne planetens vannføring: '+error.message;
+    console.error(error);
+  }
+}
+
 // Diagnostic stream centerlines only. No fluid mesh, water collisions,
 // bank geometry, cut channels, or authoritative lake elevations.
 function clearCoupledOverlay(){
@@ -776,6 +849,10 @@ function inspectionStatus(){
     biomeRevision:BIOME_REVISION,
     climateHydrologyRevision:CLIMATE_HYDROLOGY_REV,
     climateHydrologySummary:climateHydrology?.summary??null,
+    planetaryClimateHydrologyRevision:PLANETARY_HYDROLOGY_REV,
+    planetaryClimateHydrologySummary:planetHydrology?.summary??null,
+    planetaryFlowDisplay:planetFlowShown,
+    planetaryFlowStats:planetFlowStats,
     mapSummary:hydroMapData?.summary??null,
     watershedSuperclusterRevision:WATERSHED_SUPERCLUSTER_REV,
     watershedConnectivity:watershedConnectivity?.summary??null,
@@ -804,6 +881,7 @@ function setGlobe(flag){
     globeScene.add(globeMesh);
   }
   if(globe&&hydroShown)ensureHydrologyOverlay();
+  if(globe&&planetFlowShown)refreshPlanetFlowOverlay();
   updateClimateReadout();
 }
 function resetPointerLook(e){if(lookDrag&&e.pointerId===lookDrag.id)lookDrag=null}
@@ -902,6 +980,7 @@ function initInput(){
   setClimateMonth(6);
   setSolarHour(12);
   $('wire').onclick=()=>{wire=!wire;terrainMat.wireframe=wire};
+  $('planetFlow').onclick=togglePlanetFlow;
   $('inspect').onclick=()=>setInspection(!inspector.active);
   $('inspectMap').onclick=()=>setInspectionMapTheme('hydrology');
   $('inspectClimate').onclick=()=>setInspectionMapTheme('biome');
@@ -992,7 +1071,15 @@ function initInput(){
   };
   $('hydro').onclick=()=>{
     hydroShown=!hydroShown;
-    if(hydroShown){if(!globe)setGlobe(true);ensureHydrologyOverlay()}
+    if(hydroShown){
+      planetFlowShown=false;
+      if(planetFlowOverlay)planetFlowOverlay.visible=false;
+      $('planetFlowInfo').hidden=true;
+      $('planetFlow').textContent='Vannføring (planet H.5.1)';
+      $('planetFlow').setAttribute('aria-pressed','false');
+      if(!globe)setGlobe(true);
+      ensureHydrologyOverlay();
+    }
     if(hydroOverlay)hydroOverlay.visible=hydroShown;
     $('hydro').textContent=hydroShown?'Skjul vannnett':'Hydrologi (globus)';
   };
@@ -1093,6 +1180,13 @@ try{
     getCoupledHydrologySummary:()=>coupled?summarizeCoupling(coupled):null,
     getWatershedConnectivity:()=>watershedConnectivity?.summary??null,
     getClimateHydrologySummary:()=>ensureClimateHydrology().summary,
+    getPlanetaryHydrologySummary:()=>ensurePlanetHydrology().summary,
+    getPlanetaryHydrologyNode:(nodeId,month=Number($('climateMonth').value))=>
+      ensurePlanetHydrology().atNode(nodeId,month),
+    getPlanetaryOceanFlux:(month=Number($('climateMonth').value))=>
+      ensurePlanetHydrology().oceanFluxAudit(month),
+    getPlanetaryFlowState:()=>({active:planetFlowShown,stats:planetFlowStats,
+      selectedMonth:Number($('climateMonth').value),physicalWaterMeshes:false}),
     getClimateHydrologyProbe:(nodeId,month=Number($('climateMonth').value))=>
       ensureClimateHydrology().atNode(nodeId,month),
     getClimateHydrologyTransfers:(month=Number($('climateMonth').value))=>
