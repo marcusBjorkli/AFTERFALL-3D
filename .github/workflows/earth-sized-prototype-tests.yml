@@ -44,6 +44,8 @@ jobs:
         run: node --test cube-sphere/earth-lab/watershed-supercluster.test.mjs
       - name: B1 and B2 global climate, seasons, both poles, continuous cube-face biomes
         run: node --test cube-sphere/earth-lab/planet-climate-biomes.test.mjs
+      - name: B2.1 global biome calibration and smooth ecotones
+        run: node --test cube-sphere/earth-lab/biome-calibration.test.mjs
       - name: Windows-safe ES module HTTP server tests
         run: node --test scripts/earth-lab-server.test.cjs
 
