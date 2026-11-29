@@ -230,7 +230,8 @@ export function buildCoupledRegionalHydrology(globalModel,{
   if(relativeMassError>1e-11)throw Error('Coupled runoff conservation failure');
 
   const riverEdges=[],classes={minor:0,tributary:0,mainstem:0};
-  const lakeCandidates=[],maxLakeDepth=0;
+  const lakeCandidates=[];
+  let maxLakeDepth=0;
   let crossRegionReaches=0,internalSeamTerminals=0;
   const ownership=(p)=>({
     x:Math.min(regionsPerSide-1,Math.floor(p.col/cellsPerRegion)),
