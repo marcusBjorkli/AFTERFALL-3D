@@ -141,7 +141,11 @@ export function buildCoupledRegionalHydrology(globalModel,{
     const elevation=heightAt(direction,x,z);
     if(!Number.isFinite(elevation))throw RangeError('Nonfinite coupled terrain elevation');
     const boundary=col===0||row===0||col===divisions||row===divisions;
-    nodes.push({id,direction,elevation,areaM2:cellMeters**2,
+    // The raster samples GRID VERTICES. Half/quarter quadrature weights
+    // on the exterior avoid counting a 16×16 km cluster as 17×17 cells.
+    const vertexWeight=(col===0||col===divisions?.5:1)*
+      (row===0||row===divisions?.5:1);
+    nodes.push({id,direction,elevation,areaM2:cellMeters**2*vertexWeight,
       local:{x,z},col,row,boundary,
       neighbors:[]});
   }
@@ -215,13 +219,13 @@ export function buildCoupledRegionalHydrology(globalModel,{
   if(order.length!==count)throw Error('Coupled regional graph disconnected');
   const landCells=new Uint32Array(count),landAreaM2=new Float64Array(count);
   for(const v of nodes){
-    if(v.elevation>0){landCells[v.id]=1;landAreaM2[v.id]=cellMeters**2}
+    if(v.elevation>0){landCells[v.id]=1;landAreaM2[v.id]=v.areaM2}
   }
   for(let k=order.length-1;k>=0;k--){
     const id=order[k],receiver=downstream[id];
     if(receiver>=0){landCells[receiver]+=landCells[id];landAreaM2[receiver]+=landAreaM2[id]}
   }
-  const dryAreaM2=nodes.filter(p=>p.elevation>0).length*cellMeters**2;
+  const dryAreaM2=nodes.reduce((sum,p)=>sum+(p.elevation>0?p.areaM2:0),0);
   const terminalIds=order.filter(id=>downstream[id]<0);
   const terminalAreaM2=terminalIds.reduce((sum,id)=>sum+landAreaM2[id],0);
   const relativeMassError=dryAreaM2?Math.abs(dryAreaM2-terminalAreaM2)/dryAreaM2:0;
